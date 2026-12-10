@@ -9,9 +9,8 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../app.dart';
 import '../models/channel.dart';
-import '../models/epg_program.dart';
 
-/// 直播播放页：默认竖屏（画面 + 频道信息/节目单），可切换全屏横屏。
+/// 直播播放页：默认竖屏（画面 + 频道信息卡），可切换全屏横屏。
 class PlayerPage extends StatefulWidget {
   const PlayerPage({
     super.key,
@@ -34,9 +33,6 @@ class _PlayerPageState extends State<PlayerPage> {
   bool _buffering = true;
   String? _error;
   bool _showOverlay = true;
-  List<EpgProgram> _epg = const [];
-  bool _epgLoading = true;
-  String? _epgError;
   Timer? _overlayTimer;
 
   /// 是否处于全屏（横屏沉浸）模式；默认竖屏，由用户主动进入全屏
@@ -202,9 +198,6 @@ class _PlayerPageState extends State<PlayerPage> {
       _buffering = true;
       _error = null;
       _altNote = null;
-      _epg = const [];
-      _epgLoading = true;
-      _epgError = null;
     });
     _hasPlayed = false;
     _recoverTimer?.cancel();
@@ -217,8 +210,6 @@ class _PlayerPageState extends State<PlayerPage> {
     await state.addRecent(channel);
     if (!mounted || request != _channelRequest) return;
     if (state.keepScreenOn) await WakelockPlus.enable();
-    if (!mounted || request != _channelRequest) return;
-    _loadEpg(channel, request);
   }
 
   /// 检测当前是否为移动数据网络（检测失败时不拦截）。
@@ -312,40 +303,6 @@ class _PlayerPageState extends State<PlayerPage> {
     if (_fullscreen) _flashOverlay(); // 竖屏信息区常显，无需刷新覆盖层
   }
 
-  // ---------- EPG ----------
-
-  Future<void> _loadEpg(
-    Channel channel,
-    int request, {
-    bool force = false,
-  }) async {
-    final state = AppScope.of(context);
-    if (mounted) {
-      setState(() {
-        _epgLoading = true;
-        _epgError = null;
-      });
-    }
-    final result = await state.loadEpgForChannel(channel, force: force);
-    if (!mounted ||
-        request != _channelRequest ||
-        widget.channels[_index].id != channel.id) {
-      return;
-    }
-    setState(() {
-      _epg = result.programs;
-      _epgLoading = false;
-      _epgError = result.error;
-    });
-  }
-
-  /// 节目单状态文案（区分加载中 / 失败 / 已播完）。
-  String get _epgStatusText {
-    if (_epgLoading) return '正在获取节目单…';
-    if (_epgError != null) return '节目单加载失败';
-    return '当天节目已播完';
-  }
-
   // ---------- 覆盖层 ----------
 
   void _flashOverlay() {
@@ -408,13 +365,10 @@ class _PlayerPageState extends State<PlayerPage> {
     );
   }
 
-  /// 竖屏布局：画面上方固定，下方是频道信息与节目单。
+  /// 竖屏布局：画面上方固定，下方是频道信息与操作。
   Widget _buildPortrait(Channel channel) {
     final state = AppScope.of(context);
     final fav = state.isFavorite(channel);
-    final now = DateTime.now();
-    final current = _epg.where((p) => p.isNow).firstOrNull;
-    final upcoming = _epg.where((p) => p.start.isAfter(now)).toList();
     return SafeArea(
       bottom: false,
       child: Column(
@@ -511,7 +465,7 @@ class _PlayerPageState extends State<PlayerPage> {
                 if (_error != null)
                   _buildErrorCard(channel)
                 else
-                  _buildNowCard(current, now),
+                  _buildInfoCard(channel),
                 const SizedBox(height: 12),
                 Row(
                   children: [
@@ -541,72 +495,7 @@ class _PlayerPageState extends State<PlayerPage> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 18),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        _epg.isEmpty ? '节目单' : '今日节目单',
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    if (_epgError != null)
-                      GestureDetector(
-                        onTap: () => _loadEpg(channel, _channelRequest, force: true),
-                        child: const Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 2,
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.refresh,
-                                size: 13,
-                                color: Color(0xFFFA2D48),
-                              ),
-                              SizedBox(width: 3),
-                              Text(
-                                '重试',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: Color(0xFFFA2D48),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                if (upcoming.isEmpty) ...[
-                  Text(
-                    _epgStatusText,
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      color: Color(0xFF98989D),
-                    ),
-                  ),
-                  if (_epgError != null) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      _epgError!,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        height: 1.45,
-                        color: Color(0xFF6E6E73),
-                      ),
-                    ),
-                  ],
-                ] else
-                  ...upcoming.take(30).map(_buildProgramRow),
-                const SizedBox(height: 14),
+                const SizedBox(height: 16),
                 Row(
                   children: [
                     const Icon(
@@ -733,41 +622,16 @@ class _PlayerPageState extends State<PlayerPage> {
     );
   }
 
-  /// 竖屏「正在播出」卡片，带播放进度。
-  Widget _buildNowCard(EpgProgram? current, DateTime now) {
-    if (current == null) {
-      return Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: const Color(0xFF1C1C1E),
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Row(
-          children: [
-            const Icon(
-              Icons.play_circle_outline,
-              size: 20,
-              color: Color(0xFF6E6E73),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                _buffering ? '正在加载播放…' : _epgStatusText,
-                style: const TextStyle(
-                  fontSize: 13.5,
-                  color: Color(0xFF98989D),
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-    final total = current.end.difference(current.start).inSeconds;
-    final passed = now.difference(current.start).inSeconds;
-    final progress = total <= 0 ? 0.0 : (passed / total).clamp(0.0, 1.0);
+  /// 竖屏频道信息卡：播放状态、直播源、当前线路、播放地址（可复制）。
+  Widget _buildInfoCard(Channel channel) {
+    final total = _candidates.length;
+    final playing = _candidates.isEmpty
+        ? channel.url
+        : _candidates[_candidateIndex.clamp(0, total - 1)];
+    final statusColor =
+        _buffering ? const Color(0xFFFFC107) : const Color(0xFF4CAF50);
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 14, 12, 16),
       decoration: BoxDecoration(
         color: const Color(0xFF1C1C1E),
         borderRadius: BorderRadius.circular(16),
@@ -775,42 +639,140 @@ class _PlayerPageState extends State<PlayerPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // 状态行
           Row(
             children: [
-              const Icon(
-                Icons.play_circle_outline,
-                size: 15,
-                color: Color(0xFF4CAF50),
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  color: statusColor,
+                  shape: BoxShape.circle,
+                ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 7),
               Text(
-                '正在播出  ${_fmtTime(current.start)} - ${_fmtTime(current.end)}',
-                style: const TextStyle(fontSize: 12, color: Color(0xFF4CAF50)),
+                _buffering ? '缓冲中…' : '正在播放',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: statusColor,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                '频道 ${_index + 1} / ${widget.channels.length}',
+                style: const TextStyle(fontSize: 11.5, color: Color(0xFF6E6E73)),
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          Text(
-            current.title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 15.5,
-              fontWeight: FontWeight.w600,
-              height: 1.3,
+          const SizedBox(height: 12),
+          const Divider(height: 1, thickness: 1, color: Color(0xFF2C2C2E)),
+          _infoRow(
+            '频道分组',
+            Text(
+              channel.group,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12.5, color: Color(0xFFE5E5EA)),
             ),
           ),
-          const SizedBox(height: 12),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(2),
-            child: LinearProgressIndicator(
-              value: progress,
-              minHeight: 3,
-              backgroundColor: const Color(0xFF3A3A3C),
-              valueColor: const AlwaysStoppedAnimation(Color(0xFFFA2D48)),
+          _infoRow(
+            '直播源',
+            Text(
+              channel.sourceName ?? '内置直播源',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12.5, color: Color(0xFFE5E5EA)),
+            ),
+          ),
+          _infoRow(
+            '播放线路',
+            Row(
+              children: [
+                Text(
+                  total <= 1 ? '仅 1 条线路可用' : '第 ${_candidateIndex + 1} / $total 条',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: _candidateIndex > 0
+                        ? const Color(0xFFFFC107)
+                        : const Color(0xFFE5E5EA),
+                  ),
+                ),
+                if (_candidateIndex > 0) ...[
+                  const SizedBox(width: 6),
+                  const Text(
+                    '备用源',
+                    style: TextStyle(fontSize: 11, color: Color(0xFFFFC107)),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          _infoRow(
+            '播放地址',
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _copyUrl(playing),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      playing,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: Color(0xFF98989D),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  const Icon(
+                    Icons.copy_rounded,
+                    size: 14,
+                    color: Color(0xFF6E6E73),
+                  ),
+                ],
+              ),
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _infoRow(String label, Widget value) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 11),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          SizedBox(
+            width: 62,
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 12, color: Color(0xFF6E6E73)),
+            ),
+          ),
+          Expanded(child: value),
+        ],
+      ),
+    );
+  }
+
+  void _copyUrl(String url) {
+    Clipboard.setData(ClipboardData(text: url));
+    final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text(
+          '播放地址已复制',
+          style: TextStyle(fontSize: 13, color: Colors.white),
+        ),
+        duration: const Duration(seconds: 2),
+        backgroundColor: const Color(0xFF2C2C2E),
+        margin: EdgeInsets.fromLTRB(16, 0, 16, bottomInset + 16),
       ),
     );
   }
@@ -872,33 +834,6 @@ class _PlayerPageState extends State<PlayerPage> {
                 child: const Text('下一个频道'),
               ),
             ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildProgramRow(EpgProgram p) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 2),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 44,
-            child: Text(
-              _fmtTime(p.start),
-              style: const TextStyle(fontSize: 12.5, color: Color(0xFF98989D)),
-            ),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              p.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 13, height: 1.6),
-            ),
           ),
         ],
       ),
@@ -977,8 +912,6 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   Widget _buildBottomBar(Channel channel) {
-    final current = _epg.where((p) => p.isNow).firstOrNull;
-    final upcoming = _epg.where((p) => p.start.isAfter(DateTime.now())).firstOrNull;
     return Positioned(
       left: 0,
       right: 0,
@@ -996,19 +929,6 @@ class _PlayerPageState extends State<PlayerPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (current != null)
-              _epgRow(
-                icon: Icons.play_circle_outline,
-                color: const Color(0xFF4CAF50),
-                text: '正在播出  ${_fmtTime(current.start)} - ${_fmtTime(current.end)}  ${current.title}',
-              ),
-            if (upcoming != null)
-              _epgRow(
-                icon: Icons.schedule,
-                color: Colors.white54,
-                text: '接下来    ${_fmtTime(upcoming.start)}  ${upcoming.title}',
-              ),
-            const SizedBox(height: 8),
             Row(
               children: [
                 Icon(Icons.swipe, size: 14, color: Colors.white30),
@@ -1021,26 +941,6 @@ class _PlayerPageState extends State<PlayerPage> {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _epgRow({required IconData icon, required Color color, required String text}) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
-        children: [
-          Icon(icon, size: 15, color: color),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              text,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12.5, color: color),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -1120,8 +1020,4 @@ class _PlayerPageState extends State<PlayerPage> {
     );
   }
 
-  static String _fmtTime(DateTime t) {
-    String two(int n) => n.toString().padLeft(2, '0');
-    return '${two(t.hour)}:${two(t.minute)}';
-  }
 }
