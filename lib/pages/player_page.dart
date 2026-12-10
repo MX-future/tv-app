@@ -8,7 +8,9 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../app.dart';
+import '../widgets/channel_logo.dart';
 import '../models/channel.dart';
+import '../state/app_state.dart';
 
 /// 直播播放页：默认竖屏（画面 + 频道信息卡），可切换全屏横屏。
 class PlayerPage extends StatefulWidget {
@@ -369,6 +371,7 @@ class _PlayerPageState extends State<PlayerPage> {
   Widget _buildPortrait(Channel channel) {
     final state = AppScope.of(context);
     final fav = state.isFavorite(channel);
+    final recentSiblings = _recentSiblings(state, channel);
     return SafeArea(
       bottom: false,
       child: Column(
@@ -389,7 +392,7 @@ class _PlayerPageState extends State<PlayerPage> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        channel.name,
+                        channel.displayName,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -495,6 +498,38 @@ class _PlayerPageState extends State<PlayerPage> {
                     ),
                   ],
                 ),
+                if (recentSiblings.isNotEmpty) ...[
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      const Text(
+                        '最近观看',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const Spacer(),
+                      Text(
+                        '左右滑动可换台',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Color(0xFF6E6E73),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    height: 74,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: recentSiblings.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 10),
+                      itemBuilder: (_, i) => _buildRecentChip(recentSiblings[i]),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 16),
                 Row(
                   children: [
@@ -545,20 +580,22 @@ class _PlayerPageState extends State<PlayerPage> {
           if (_error != null) _buildErrorOverlay(channel, compact: true),
           if (_error == null)
             Positioned(
-              right: 8,
-              bottom: 8,
+              right: 6,
+              bottom: 6,
               child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
                 onTap: _enterFullscreen,
-                child: Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.45),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Icon(
+                child: const Padding(
+                  padding: EdgeInsets.all(6),
+                  // 不加底色：亮画面上靠投影保证可见
+                  child: Icon(
                     Icons.fullscreen,
-                    size: 20,
+                    size: 22,
                     color: Colors.white,
+                    shadows: [
+                      Shadow(color: Colors.black87, blurRadius: 8),
+                      Shadow(color: Colors.black45, blurRadius: 2),
+                    ],
                   ),
                 ),
               ),
@@ -617,6 +654,66 @@ class _PlayerPageState extends State<PlayerPage> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  /// 最近观看中、当前列表里也存在、且不是正在播放的频道（用于快捷换台）。
+  List<Channel> _recentSiblings(AppState state, Channel current) {
+    final result = <Channel>[];
+    for (final c in state.recent) {
+      if (c.normalizedKey == current.normalizedKey) continue;
+      if (_indexOfChannel(c) == null) continue;
+      result.add(c);
+      if (result.length >= 10) break;
+    }
+    return result;
+  }
+
+  int? _indexOfChannel(Channel target) {
+    for (var i = 0; i < widget.channels.length; i++) {
+      final c = widget.channels[i];
+      if (c.id == target.id || c.normalizedKey == target.normalizedKey) return i;
+    }
+    return null;
+  }
+
+  Widget _buildRecentChip(Channel c) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        final i = _indexOfChannel(c);
+        if (i != null) _openChannel(i);
+      },
+      child: SizedBox(
+        width: 60,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 46,
+              height: 46,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: const Color(0xFF1C1C1E),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: ChannelLogo(
+                logoUrl: c.logo,
+                name: c.displayName,
+                size: 28,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              c.displayName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 11, color: Color(0xFF98989D)),
+            ),
+          ],
         ),
       ),
     );
@@ -874,7 +971,7 @@ class _PlayerPageState extends State<PlayerPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    channel.name,
+                    channel.displayName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(

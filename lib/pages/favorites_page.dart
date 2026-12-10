@@ -107,12 +107,12 @@ class _FavoriteTile extends StatelessWidget {
         ),
         child: ChannelLogo(
           logoUrl: channel.logo,
-          name: channel.name,
+          name: channel.displayName,
           size: 34,
         ),
       ),
       title: Text(
-        channel.name,
+        channel.displayName,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(

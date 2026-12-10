@@ -335,7 +335,7 @@ class _ChannelTile extends StatelessWidget {
             ),
             child: ChannelLogo(
               logoUrl: channel.logo,
-              name: channel.name,
+              name: channel.displayName,
               size: 42,
             ),
           ),
@@ -343,7 +343,7 @@ class _ChannelTile extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Text(
-              channel.name,
+              channel.displayName,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,

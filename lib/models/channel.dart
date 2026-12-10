@@ -38,6 +38,24 @@ class Channel {
   /// 唯一标识（收藏用）
   String get id => '$name|$url';
 
+  /// 展示用名称：去掉部分源附带的画质标记（`CCTV-1 (720p)` → `CCTV-1`）。
+  ///
+  /// 只影响展示，[id] 仍基于原始 [name]，避免改动已保存的收藏标识。
+  String get displayName {
+    final cleaned = name
+        .replaceAll(
+          RegExp(r'\s*[\(（\[]\s*(?:2160|1080|720|576|480)[pi]?\s*[\)）\]]',
+              caseSensitive: false),
+          '',
+        )
+        .replaceAll(
+          RegExp(r'\s+(?:fhd|uhd|hd|sd)$', caseSensitive: false),
+          '',
+        )
+        .trim();
+    return cleaned.isEmpty ? name : cleaned;
+  }
+
   /// EPG 节目单匹配键
   String get epgKey => tvgName ?? name;
 

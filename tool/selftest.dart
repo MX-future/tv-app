@@ -201,6 +201,40 @@ void testModels() {
   eq(ps2.builtIn, true, 'PlaySource builtIn');
   eq(ps.candidates, ['http://x/main.m3u', 'http://x/m1.m3u'], 'PlaySource candidates');
 
+  // 展示名去掉画质标记，但 id 仍基于原始名（收藏标识不变）
+  const hd = Channel(
+    name: 'CCTV-1 (720p)',
+    group: '综合频道',
+    url: 'http://x/1.m3u8',
+  );
+  eq(hd.displayName, 'CCTV-1', 'displayName 去 (720p)');
+  ok(hd.id.contains('(720p)'), 'id 不受 displayName 影响');
+  eq(
+    const Channel(name: 'CCTV-6（1080p）', group: 'g', url: 'u').displayName,
+    'CCTV-6',
+    'displayName 去全角括号',
+  );
+  eq(
+    const Channel(name: 'CCTV-9 576i', group: 'g', url: 'u').displayName,
+    'CCTV-9 576i',
+    'displayName 不动无括号写法',
+  );
+  eq(
+    const Channel(name: 'CCTV-1 HD', group: 'g', url: 'u').displayName,
+    'CCTV-1',
+    'displayName 去结尾 HD',
+  );
+  eq(
+    const Channel(name: '湖南卫视高清', group: 'g', url: 'u').displayName,
+    '湖南卫视高清',
+    'displayName 保留中文画质词',
+  );
+  eq(
+    const Channel(name: '(720p)', group: 'g', url: 'u').displayName,
+    '(720p)',
+    'displayName 清空后回退原名',
+  );
+
   // 旧数据兼容
   final legacy = PlaySource.fromJson(const {'name': '旧源', 'url': 'http://x/o.m3u'});
   eq(legacy.builtIn, false, '旧数据 builtIn');
