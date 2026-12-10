@@ -1,3 +1,20 @@
+/// EPG 加载结果。
+///
+/// 用于区分「当天确实没有节目」与「节目单拉取失败」：
+/// 前者是空列表且 [error] 为 null，后者 [error] 非 null。
+class EpgLoadResult {
+  const EpgLoadResult(this.programs, {this.error});
+
+  final List<EpgProgram> programs;
+
+  /// 非 null 表示拉取或解析失败，此时 [programs] 为空。
+  final String? error;
+
+  bool get failed => error != null;
+
+  static const EpgLoadResult empty = EpgLoadResult(<EpgProgram>[]);
+}
+
 /// EPG 节目单条目。
 class EpgProgram {
   const EpgProgram({

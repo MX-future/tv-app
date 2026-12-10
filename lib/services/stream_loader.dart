@@ -17,12 +17,14 @@ class StreamLoader {
   };
 
   /// 获取远程文本内容（自动处理编码）。
-  static Future<String> fetchText(String url) async {
+  ///
+  /// [timeoutSeconds] 可按需放宽：EPG 文件通常有数 MB，10 秒不够用。
+  static Future<String> fetchText(String url, {int timeoutSeconds = _timeoutSeconds}) async {
     final client = http.Client();
     try {
       final resp = await client
           .get(Uri.parse(url), headers: _headers)
-          .timeout(const Duration(seconds: _timeoutSeconds));
+          .timeout(Duration(seconds: timeoutSeconds));
       if (resp.statusCode != 200) {
         throw Exception('HTTP ${resp.statusCode}（$url）');
       }

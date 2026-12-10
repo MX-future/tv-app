@@ -35,6 +35,8 @@ class _PlayerPageState extends State<PlayerPage> {
   String? _error;
   bool _showOverlay = true;
   List<EpgProgram> _epg = const [];
+  bool _epgLoading = true;
+  String? _epgError;
   Timer? _overlayTimer;
 
   /// 是否处于全屏（横屏沉浸）模式；默认竖屏，由用户主动进入全屏
@@ -201,6 +203,8 @@ class _PlayerPageState extends State<PlayerPage> {
       _error = null;
       _altNote = null;
       _epg = const [];
+      _epgLoading = true;
+      _epgError = null;
     });
     _hasPlayed = false;
     _recoverTimer?.cancel();
@@ -310,15 +314,36 @@ class _PlayerPageState extends State<PlayerPage> {
 
   // ---------- EPG ----------
 
-  Future<void> _loadEpg(Channel channel, int request) async {
+  Future<void> _loadEpg(
+    Channel channel,
+    int request, {
+    bool force = false,
+  }) async {
     final state = AppScope.of(context);
-    final programs = await state.loadEpgForChannel(channel);
+    if (mounted) {
+      setState(() {
+        _epgLoading = true;
+        _epgError = null;
+      });
+    }
+    final result = await state.loadEpgForChannel(channel, force: force);
     if (!mounted ||
         request != _channelRequest ||
         widget.channels[_index].id != channel.id) {
       return;
     }
-    setState(() => _epg = programs);
+    setState(() {
+      _epg = result.programs;
+      _epgLoading = false;
+      _epgError = result.error;
+    });
+  }
+
+  /// 节目单状态文案（区分加载中 / 失败 / 已播完）。
+  String get _epgStatusText {
+    if (_epgLoading) return '正在获取节目单…';
+    if (_epgError != null) return '节目单加载失败';
+    return '当天节目已播完';
   }
 
   // ---------- 覆盖层 ----------
@@ -517,23 +542,69 @@ class _PlayerPageState extends State<PlayerPage> {
                   ],
                 ),
                 const SizedBox(height: 18),
-                Text(
-                  _epg.isEmpty ? '节目单' : '今日节目单',
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _epg.isEmpty ? '节目单' : '今日节目单',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (_epgError != null)
+                      GestureDetector(
+                        onTap: () => _loadEpg(channel, _channelRequest, force: true),
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 2,
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.refresh,
+                                size: 13,
+                                color: Color(0xFFFA2D48),
+                              ),
+                              SizedBox(width: 3),
+                              Text(
+                                '重试',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Color(0xFFFA2D48),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
                 const SizedBox(height: 8),
-                if (upcoming.isEmpty)
+                if (upcoming.isEmpty) ...[
                   Text(
-                    _epg.isEmpty ? '正在获取节目单…' : '当天节目已播完',
+                    _epgStatusText,
                     style: const TextStyle(
                       fontSize: 12.5,
                       color: Color(0xFF98989D),
                     ),
-                  )
-                else
+                  ),
+                  if (_epgError != null) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      _epgError!,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        height: 1.45,
+                        color: Color(0xFF6E6E73),
+                      ),
+                    ),
+                  ],
+                ] else
                   ...upcoming.take(30).map(_buildProgramRow),
                 const SizedBox(height: 14),
                 Row(
@@ -681,7 +752,7 @@ class _PlayerPageState extends State<PlayerPage> {
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                _buffering ? '正在加载播放…' : '暂无节目单信息',
+                _buffering ? '正在加载播放…' : _epgStatusText,
                 style: const TextStyle(
                   fontSize: 13.5,
                   color: Color(0xFF98989D),

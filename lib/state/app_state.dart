@@ -241,16 +241,23 @@ class AppState extends ChangeNotifier {
   /// 并发请求多个地址，返回**最先成功**的那个 (url, text)。
   ///
   /// 相比串行重试，最坏等待时间等于单个超时，而不是 N 倍超时。
-  Future<({String url, String text})> _fetchFirst(List<String> urls) {
+  Future<({String url, String text})> _fetchFirst(
+    List<String> urls, {
+    int? timeoutSeconds,
+  }) {
     if (urls.isEmpty) {
       return Future.error(Exception('没有可用的源地址'));
     }
+    // 指定超时时走真实请求（EPG 文件较大），否则用可注入的 fetchText 便于测试
+    final fetch = timeoutSeconds == null
+        ? fetchText
+        : (String u) => StreamLoader.fetchText(u, timeoutSeconds: timeoutSeconds);
     final completer = Completer<({String url, String text})>();
     var pending = urls.length;
     final errors = <String>[];
 
     for (final url in urls) {
-      fetchText(url).then(
+      fetch(url).then(
         (text) {
           if (!completer.isCompleted) {
             completer.complete((url: url, text: text));
@@ -390,28 +397,71 @@ class AppState extends ChangeNotifier {
 
   // ---------- EPG ----------
 
+  /// EPG 候选地址：官方域名在国内多数网络已被 DNS 污染（解析到境外 IP），
+  /// 因此附带备用镜像并发竞速，任一可用即返回。
+  static const List<String> _epgMirrors = [
+    'https://live.fanmingming.cn/e.xml',
+    'https://live.fanmingming.com/e.xml',
+    'https://epg.112114.xyz/pp.xml',
+    'http://epg.51zmt.top:8000/e.xml',
+    'https://raw.githubusercontent.com/fanmingming/live/main/e.xml',
+  ];
+
+  /// EPG 文件通常有数 MB，单独放宽超时；镜像并发，最坏等待约等于单次超时。
+  static const int _epgTimeoutSeconds = 18;
+
+  /// 当日 EPG 拉取失败的标识（urlKey|dayKey）。
+  /// 失败后本日内不再自动重试，避免每切一个频道都白等一次超时；用户可手动重试。
+  String? _epgFailedKey;
+  String? _epgFailedMessage;
+
   /// 加载某频道今天的节目单（缓存到内存）。
-  Future<List<EpgProgram>> loadEpgForChannel(Channel channel) async {
-    final url = epgUrl ?? PlaySource.defaultEpgUrl;
+  Future<EpgLoadResult> loadEpgForChannel(
+    Channel channel, {
+    bool force = false,
+  }) async {
+    final custom = epgUrl;
+    final urls = (custom != null && custom.isNotEmpty)
+        ? <String>[custom]
+        : _epgMirrors;
+    final urlKey = urls.join(',');
     final today = DateTime.now();
     final dayKey = '${today.year}-${today.month}-${today.day}';
-    final key = '$url|$dayKey|${channel.epgKey}';
-    final cached = _epgCache[key];
-    if (cached != null) return cached;
+    final dayStamp = '$urlKey|$dayKey';
 
-    final requestKey = '$url|$dayKey';
-    final document = _epgDocuments[requestKey];
+    if (!force && _epgFailedKey == dayStamp) {
+      // 本日已确认不可用，直接返回失败，不再重复等待超时
+      return EpgLoadResult(
+        const [],
+        error: _epgFailedMessage ?? '节目单源不可用',
+      );
+    }
+    if (force) {
+      _epgFailedKey = null;
+      _epgFailedMessage = null;
+      _epgCache.removeWhere((k, _) => k.startsWith('$dayStamp|'));
+      _epgDocuments.clear();
+    }
+
+    final key = '$dayStamp|${channel.epgKey}';
+    final cached = _epgCache[key];
+    if (cached != null) return EpgLoadResult(cached);
+
+    final document = _epgDocuments[dayStamp];
     try {
-      final map = document ?? await _epgRequests.putIfAbsent(requestKey, () async {
+      final map = document ?? await _epgRequests.putIfAbsent(dayStamp, () async {
         epgLoading = true;
         notifyListeners();
         try {
-          final xml = await fetchText(url);
-          final parsed = EpgParser.parse(xml);
-          _epgDocuments[requestKey] = parsed;
+          final r = await _fetchFirst(urls, timeoutSeconds: _epgTimeoutSeconds);
+          final parsed = EpgParser.parse(r.text);
+          if (parsed.isEmpty) {
+            throw Exception('节目单内容为空');
+          }
+          _epgDocuments[dayStamp] = parsed;
           return parsed;
         } finally {
-          _epgRequests.remove(requestKey);
+          _epgRequests.remove(dayStamp);
           epgLoading = _epgRequests.isNotEmpty;
           notifyListeners();
         }
@@ -422,9 +472,18 @@ class AppState extends ChangeNotifier {
           .toList()
         ..sort((a, b) => a.start.compareTo(b.start));
       _epgCache[key] = list;
-      return list;
-    } catch (_) {
-      return const [];
+      return EpgLoadResult(list);
+    } catch (e) {
+      // 错误可能被多层包装成 "Exception: Exception: ..."，逐层剥掉前缀
+      var msg = '$e';
+      const prefix = 'Exception: ';
+      while (msg.startsWith(prefix)) {
+        msg = msg.substring(prefix.length);
+      }
+      if (msg.isEmpty) msg = '节目单源不可用';
+      _epgFailedKey = dayStamp;
+      _epgFailedMessage = msg;
+      return EpgLoadResult(const [], error: msg);
     }
   }
 
