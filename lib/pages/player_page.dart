@@ -11,7 +11,7 @@ import '../app.dart';
 import '../models/channel.dart';
 import '../models/epg_program.dart';
 
-/// 全屏直播播放页。
+/// 直播播放页：默认竖屏（画面 + 频道信息/节目单），可切换全屏横屏。
 class PlayerPage extends StatefulWidget {
   const PlayerPage({
     super.key,
@@ -36,6 +36,12 @@ class _PlayerPageState extends State<PlayerPage> {
   bool _showOverlay = true;
   List<EpgProgram> _epg = const [];
   Timer? _overlayTimer;
+
+  /// 是否处于全屏（横屏沉浸）模式；默认竖屏，由用户主动进入全屏
+  bool _fullscreen = false;
+
+  /// 竖屏/全屏切换时复用同一个 Video widget，避免纹理重复创建导致闪黑
+  final GlobalKey _videoKey = GlobalKey();
 
   // 候选播放地址（主地址 + 跨源备用）
   List<String> _candidates = [];
@@ -77,14 +83,40 @@ class _PlayerPageState extends State<PlayerPage> {
 
   // ---------- 系统 UI ----------
 
+  /// 进入页面时保持竖屏，把播放画面嵌在竖屏信息页里。
   void _initOrientation() {
+    SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  }
+
+  /// 进入全屏：横屏 + 沉浸式（隐藏状态栏/导航栏）。
+  void _enterFullscreen() {
+    if (_fullscreen) return;
+    setState(() {
+      _fullscreen = true;
+      _showOverlay = true;
+    });
     SystemChrome.setPreferredOrientations([
       DeviceOrientation.landscapeLeft,
       DeviceOrientation.landscapeRight,
     ]);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    _flashOverlay();
   }
 
+  /// 退出全屏：回到竖屏信息页。
+  void _exitFullscreen() {
+    if (!_fullscreen) return;
+    _overlayTimer?.cancel();
+    setState(() {
+      _fullscreen = false;
+      _showOverlay = true;
+    });
+    SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  }
+
+  /// 离开页面时恢复竖屏与常规系统 UI。
   void _restoreOrientation() {
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -273,7 +305,7 @@ class _PlayerPageState extends State<PlayerPage> {
 
   void _switchBy(int delta) {
     _openChannel((_index + delta + widget.channels.length) % widget.channels.length);
-    _flashOverlay();
+    if (_fullscreen) _flashOverlay(); // 竖屏信息区常显，无需刷新覆盖层
   }
 
   // ---------- EPG ----------
@@ -309,46 +341,495 @@ class _PlayerPageState extends State<PlayerPage> {
   @override
   Widget build(BuildContext context) {
     final channel = widget.channels[_index];
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: _toggleOverlay,
-        onHorizontalDragEnd: (details) {
-          final v = details.primaryVelocity ?? 0;
-          if (v.abs() < 200) return;
-          _switchBy(v > 0 ? -1 : 1);
-        },
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            // 播放画面
-            Video(controller: _controller, controls: NoVideoControls),
-            // 缓冲指示
-            if (_buffering && _error == null)
-              const Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
+    return PopScope(
+      // 全屏时系统返回键先退出全屏，避免误退出整个播放页
+      canPop: !_fullscreen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _fullscreen) _exitFullscreen();
+      },
+      child: Scaffold(
+        backgroundColor: _fullscreen ? Colors.black : const Color(0xFF0A0A0C),
+        body: _fullscreen ? _buildFullscreen(channel) : _buildPortrait(channel),
+      ),
+    );
+  }
+
+  /// 全屏（横屏沉浸）布局：画面铺满，控制条浮在画面上。
+  Widget _buildFullscreen(Channel channel) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _toggleOverlay,
+      onHorizontalDragEnd: (details) {
+        final v = details.primaryVelocity ?? 0;
+        if (v.abs() < 200) return;
+        _switchBy(v > 0 ? -1 : 1);
+      },
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Video(
+            key: _videoKey,
+            controller: _controller,
+            controls: NoVideoControls,
+          ),
+          if (_buffering && _error == null) _buildBuffering(),
+          if (_error != null) _buildErrorOverlay(channel),
+          if (_showOverlay) ...[
+            _buildTopBar(channel),
+            _buildBottomBar(channel),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// 竖屏布局：画面上方固定，下方是频道信息与节目单。
+  Widget _buildPortrait(Channel channel) {
+    final state = AppScope.of(context);
+    final fav = state.isFavorite(channel);
+    final now = DateTime.now();
+    final current = _epg.where((p) => p.isNow).firstOrNull;
+    final upcoming = _epg.where((p) => p.start.isAfter(now)).toList();
+    return SafeArea(
+      bottom: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // 顶部：返回 / 频道名 / 收藏
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 2, 8, 6),
+            child: Row(
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.arrow_back),
+                  onPressed: () => Navigator.of(context).maybePop(),
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        channel.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${channel.group} · ${_index + 1}/${widget.channels.length}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF98989D),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: fav ? '取消收藏' : '收藏',
+                  icon: Icon(
+                    fav ? Icons.star : Icons.star_border,
+                    color: fav ? const Color(0xFFFFC107) : Colors.white,
+                  ),
+                  onPressed: () => state.toggleFavorite(channel),
+                ),
+              ],
+            ),
+          ),
+          // 画面
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: AspectRatio(
+                aspectRatio: 16 / 9,
+                child: _buildVideoSurface(channel),
+              ),
+            ),
+          ),
+          // 信息区
+          Expanded(
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(
+                16,
+                14,
+                16,
+                24 + MediaQuery.paddingOf(context).bottom,
+              ),
+              children: [
+                if (_altNote != null) ...[
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.swap_horiz,
+                        size: 14,
+                        color: Color(0xFFFFC107),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          _altNote!,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFFFFC107),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                if (_error != null)
+                  _buildErrorCard(channel)
+                else
+                  _buildNowCard(current, now),
+                const SizedBox(height: 12),
+                Row(
                   children: [
-                    SizedBox(
-                      width: 36,
-                      height: 36,
-                      child: CircularProgressIndicator(strokeWidth: 3),
+                    Expanded(
+                      child: _portraitAction(
+                        icon: Icons.skip_previous,
+                        label: '上一频道',
+                        onTap: () => _switchBy(-1),
+                      ),
                     ),
-                    SizedBox(height: 12),
-                    Text('加载中…', style: TextStyle(fontSize: 13, color: Colors.white70)),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _portraitAction(
+                        icon: Icons.fullscreen,
+                        label: '全屏',
+                        onTap: _enterFullscreen,
+                        primary: true,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _portraitAction(
+                        icon: Icons.skip_next,
+                        label: '下一频道',
+                        onTap: () => _switchBy(1),
+                      ),
+                    ),
                   ],
                 ),
+                const SizedBox(height: 18),
+                Text(
+                  _epg.isEmpty ? '节目单' : '今日节目单',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                if (upcoming.isEmpty)
+                  Text(
+                    _epg.isEmpty ? '正在获取节目单…' : '当天节目已播完',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: Color(0xFF98989D),
+                    ),
+                  )
+                else
+                  ...upcoming.take(30).map(_buildProgramRow),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.swipe,
+                      size: 14,
+                      color: Color(0xFF6E6E73),
+                    ),
+                    const SizedBox(width: 6),
+                    const Expanded(
+                      child: Text(
+                        '画面上左右滑动可换台，双击画面进入全屏',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: Color(0xFF6E6E73),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 竖屏下的画面区域：视频 + 缓冲/错误层 + 全屏按钮。
+  Widget _buildVideoSurface(Channel channel) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onDoubleTap: _enterFullscreen,
+      onHorizontalDragEnd: (details) {
+        final v = details.primaryVelocity ?? 0;
+        if (v.abs() < 200) return;
+        _switchBy(v > 0 ? -1 : 1);
+      },
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Video(
+            key: _videoKey,
+            controller: _controller,
+            controls: NoVideoControls,
+          ),
+          if (_buffering && _error == null) _buildBuffering(),
+          if (_error != null) _buildErrorOverlay(channel, compact: true),
+          if (_error == null)
+            Positioned(
+              right: 8,
+              bottom: 8,
+              child: GestureDetector(
+                onTap: _enterFullscreen,
+                child: Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(
+                    Icons.fullscreen,
+                    size: 20,
+                    color: Colors.white,
+                  ),
+                ),
               ),
-            // 播放失败
-            if (_error != null) _buildErrorOverlay(channel),
-            // 顶部 / 底部覆盖层
-            if (_showOverlay) ...[
-              _buildTopBar(channel),
-              _buildBottomBar(channel),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBuffering() {
+    return const Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: 36,
+            height: 36,
+            child: CircularProgressIndicator(strokeWidth: 3),
+          ),
+          SizedBox(height: 12),
+          Text('加载中…', style: TextStyle(fontSize: 13, color: Colors.white70)),
+        ],
+      ),
+    );
+  }
+
+  /// 竖屏操作按钮。
+  Widget _portraitAction({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+    bool primary = false,
+  }) {
+    final bg = primary ? const Color(0xFFFA2D48) : const Color(0xFF1C1C1E);
+    final fg = primary ? Colors.white : const Color(0xFFEBEBF5);
+    return Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 11),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 17, color: fg),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: fg,
+                ),
+              ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 竖屏「正在播出」卡片，带播放进度。
+  Widget _buildNowCard(EpgProgram? current, DateTime now) {
+    if (current == null) {
+      return Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: const Color(0xFF1C1C1E),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Row(
+          children: [
+            const Icon(
+              Icons.play_circle_outline,
+              size: 20,
+              color: Color(0xFF6E6E73),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                _buffering ? '正在加载播放…' : '暂无节目单信息',
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  color: Color(0xFF98989D),
+                ),
+              ),
+            ),
           ],
         ),
+      );
+    }
+    final total = current.end.difference(current.start).inSeconds;
+    final passed = now.difference(current.start).inSeconds;
+    final progress = total <= 0 ? 0.0 : (passed / total).clamp(0.0, 1.0);
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1C1C1E),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.play_circle_outline,
+                size: 15,
+                color: Color(0xFF4CAF50),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '正在播出  ${_fmtTime(current.start)} - ${_fmtTime(current.end)}',
+                style: const TextStyle(fontSize: 12, color: Color(0xFF4CAF50)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            current.title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 15.5,
+              fontWeight: FontWeight.w600,
+              height: 1.3,
+            ),
+          ),
+          const SizedBox(height: 12),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(2),
+            child: LinearProgressIndicator(
+              value: progress,
+              minHeight: 3,
+              backgroundColor: const Color(0xFF3A3A3C),
+              valueColor: const AlwaysStoppedAnimation(Color(0xFFFA2D48)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 竖屏下的播放失败卡片（含完整错误原因与操作）。
+  Widget _buildErrorCard(Channel channel) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1C1C1E),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.redAccent.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.error_outline, size: 16, color: Colors.redAccent),
+              const SizedBox(width: 6),
+              const Text(
+                '播放失败',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.redAccent,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _error ?? '',
+            style: const TextStyle(
+              fontSize: 12,
+              height: 1.5,
+              color: Color(0xFF98989D),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              FilledButton.icon(
+                onPressed: _retry,
+                icon: const Icon(Icons.refresh, size: 16),
+                label: const Text('重试'),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 36),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+              ),
+              const SizedBox(width: 10),
+              OutlinedButton(
+                onPressed: () => _switchBy(1),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 36),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text('下一个频道'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProgramRow(EpgProgram p) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 44,
+            child: Text(
+              _fmtTime(p.start),
+              style: const TextStyle(fontSize: 12.5, color: Color(0xFF98989D)),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              p.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 13, height: 1.6),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -377,8 +858,9 @@ class _PlayerPageState extends State<PlayerPage> {
         child: Row(
           children: [
             IconButton(
+              tooltip: '退出全屏',
               icon: const Icon(Icons.arrow_back),
-              onPressed: () => Navigator.of(context).maybePop(),
+              onPressed: _exitFullscreen,
             ),
             const SizedBox(width: 4),
             Expanded(
@@ -461,7 +943,7 @@ class _PlayerPageState extends State<PlayerPage> {
                 Icon(Icons.swipe, size: 14, color: Colors.white30),
                 const SizedBox(width: 6),
                 Text(
-                  '左右滑动换台 · 点击屏幕隐藏菜单',
+                  '左右滑动换台 · 返回键退出全屏 · 点击屏幕隐藏菜单',
                   style: TextStyle(fontSize: 11.5, color: Colors.white30),
                 ),
               ],
@@ -492,7 +974,34 @@ class _PlayerPageState extends State<PlayerPage> {
     );
   }
 
-  Widget _buildErrorOverlay(Channel channel) {
+  Widget _buildErrorOverlay(Channel channel, {bool compact = false}) {
+    // 竖屏画面区只有 16:9 高度，用紧凑版避免溢出；详细信息在下方信息区展示
+    if (compact) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.error_outline, size: 26, color: Colors.redAccent),
+            const SizedBox(height: 6),
+            const Text(
+              '播放失败',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 8),
+            FilledButton.icon(
+              onPressed: _retry,
+              icon: const Icon(Icons.refresh, size: 15),
+              label: const Text('重试', style: TextStyle(fontSize: 12.5)),
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                minimumSize: const Size(0, 32),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     return Center(
       child: Container(
         margin: const EdgeInsets.all(32),
