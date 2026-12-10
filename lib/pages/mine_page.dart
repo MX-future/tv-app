@@ -198,7 +198,12 @@ class MinePage extends StatelessWidget {
                 ),
                 validator: (v) {
                   if (v == null || v.trim().isEmpty) return '请输入订阅地址';
-                  if (!v.trim().startsWith('http')) return '地址需以 http(s) 开头';
+                  final uri = Uri.tryParse(v.trim());
+                  if (uri == null ||
+                      !const {'http', 'https'}.contains(uri.scheme.toLowerCase()) ||
+                      uri.host.isEmpty) {
+                    return '请输入有效的 http(s) 地址';
+                  }
                   return null;
                 },
               ),
@@ -221,9 +226,13 @@ class MinePage extends StatelessWidget {
         ],
       ),
     );
+    final sourceName = nameCtrl.text;
+    final sourceUrl = urlCtrl.text;
+    nameCtrl.dispose();
+    urlCtrl.dispose();
 
     if (ok == true) {
-      await state.addCustomSource(nameCtrl.text, urlCtrl.text);
+      await state.addCustomSource(sourceName, sourceUrl);
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('已添加，点击该源即可加载频道')),

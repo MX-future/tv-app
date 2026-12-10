@@ -27,9 +27,8 @@ class SettingsStore {
 
   List<PlaySource> get customSources {
     final raw = _prefs.getStringList(_kCustomSources) ?? const [];
-    return raw
-        .map((s) => PlaySource.fromJson(jsonDecode(s) as Map<String, dynamic>))
-        .toList();
+    return _decodeList(raw, (value) =>
+        PlaySource.fromJson(value as Map<String, dynamic>));
   }
 
   Future<void> setCustomSources(List<PlaySource> sources) async {
@@ -51,9 +50,22 @@ class SettingsStore {
 
   List<Channel> get recent {
     final raw = _prefs.getStringList(_kRecent) ?? const [];
-    return raw
-        .map((s) => Channel.fromJson(jsonDecode(s) as Map<String, dynamic>))
-        .toList();
+    return _decodeList(raw, (value) =>
+        Channel.fromJson(value as Map<String, dynamic>));
+  }
+
+  List<T> _decodeList<T>(List<String> raw, T Function(Object?) decode) {
+    final result = <T>[];
+    for (final item in raw) {
+      try {
+        result.add(decode(jsonDecode(item)));
+      } on FormatException {
+        // Skip individual damaged entries so one bad preference cannot block startup.
+      } on TypeError {
+        // Stored data may come from an older app version with a different shape.
+      }
+    }
+    return result;
   }
 
   Future<void> setRecent(List<Channel> channels) async {
