@@ -48,6 +48,7 @@ class _PlayerPageState extends State<PlayerPage> {
 
   /// 当前流是否已成功播放过（用于区分瞬时错误与真实失败）
   bool _hasPlayed = false;
+  int _channelRequest = 0;
 
   /// 已播放状态下收到错误后的观察计时器（等待播放器自动恢复）
   Timer? _recoverTimer;
@@ -136,25 +137,30 @@ class _PlayerPageState extends State<PlayerPage> {
   /// 打开指定索引的频道（构建候选地址列表）。
   Future<void> _openChannel(int index, {bool first = false}) async {
     if (index < 0 || index >= widget.channels.length) return;
+    final request = ++_channelRequest;
+    _errorDebounce?.cancel();
+    _recoverTimer?.cancel();
     final state = AppScope.of(context);
 
     // 流量提醒：开启"仅 WiFi 下播放"且当前为移动网络时，首次需确认
     if (!_trafficConfirmed && state.wifiOnly) {
       final isMobile = await _isMobileNetwork();
-      if (!mounted) return;
+      if (!mounted || request != _channelRequest) return;
       if (isMobile) {
         final ok = await _showTrafficConfirm();
-        if (!mounted) return;
+        if (!mounted || request != _channelRequest) return;
         if (ok != true) {
           // 用户取消：立即停止播放并退出播放页，避免流量继续消耗
           await _player.stop();
-          if (mounted) Navigator.of(context).maybePop();
+          if (mounted && request == _channelRequest) {
+            Navigator.of(context).maybePop();
+          }
           return;
         }
         _trafficConfirmed = true;
       }
     }
-    if (!mounted) return;
+    if (!mounted || request != _channelRequest) return;
 
     final channel = widget.channels[index];
     setState(() {
@@ -162,6 +168,7 @@ class _PlayerPageState extends State<PlayerPage> {
       _buffering = true;
       _error = null;
       _altNote = null;
+      _epg = const [];
     });
     _hasPlayed = false;
     _recoverTimer?.cancel();
@@ -169,10 +176,13 @@ class _PlayerPageState extends State<PlayerPage> {
     _candidates = state.candidateUrls(channel);
     _candidateIndex = 0;
     await _openUrl(_candidates.first);
+    if (!mounted || request != _channelRequest) return;
 
     await state.addRecent(channel);
+    if (!mounted || request != _channelRequest) return;
     if (state.keepScreenOn) await WakelockPlus.enable();
-    _loadEpg(channel);
+    if (!mounted || request != _channelRequest) return;
+    _loadEpg(channel, request);
   }
 
   /// 检测当前是否为移动数据网络（检测失败时不拦截）。
@@ -268,10 +278,14 @@ class _PlayerPageState extends State<PlayerPage> {
 
   // ---------- EPG ----------
 
-  Future<void> _loadEpg(Channel channel) async {
+  Future<void> _loadEpg(Channel channel, int request) async {
     final state = AppScope.of(context);
     final programs = await state.loadEpgForChannel(channel);
-    if (!mounted || widget.channels[_index].id != channel.id) return;
+    if (!mounted ||
+        request != _channelRequest ||
+        widget.channels[_index].id != channel.id) {
+      return;
+    }
     setState(() => _epg = programs);
   }
 

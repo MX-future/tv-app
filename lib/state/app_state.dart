@@ -39,6 +39,7 @@ class AppState extends ChangeNotifier {
   List<String> groups = [];
 
   bool loading = false;
+  String? _loadingSourceId;
   String? loadError;
 
   /// 自动切换源的提示（如"原源不可用，已自动切换…"）
@@ -55,7 +56,10 @@ class AppState extends ChangeNotifier {
   // ---------- EPG ----------
 
   final Map<String, List<EpgProgram>> _epgCache = {};
+  final Map<String, Map<String, List<EpgProgram>>> _epgDocuments = {};
+  final Map<String, Future<Map<String, List<EpgProgram>>>> _epgRequests = {};
   bool epgLoading = false;
+  int _channelLoadGeneration = 0;
 
   /// 跨源频道播放地址池：normalizedKey -> 候选 URL 列表（新源优先）
   final Map<String, List<String>> _channelUrlPool = {};
@@ -155,13 +159,16 @@ class AppState extends ChangeNotifier {
   ///
   /// 加载期间 [loading] 为 true，用于 UI 反馈。
   Future<void> loadChannels(PlaySource source) async {
+    final generation = ++_channelLoadGeneration;
     loading = true;
+    _loadingSourceId = source.id;
     loadError = null;
     fallbackNote = null;
     notifyListeners();
 
     String? lastError;
     String? usedUrl;
+    String? fallbackSourceName;
     List<Channel>? loaded;
 
     // 1) 当前源全部通道并发竞速
@@ -177,13 +184,15 @@ class AppState extends ChangeNotifier {
 
       // 2) 其他内置源再试（每个源取其前两个通道并发）
       for (final s in _fallbackSources(source).take(3)) {
+        if (generation != _channelLoadGeneration) return;
         try {
           final r = await _fetchFirst(s.candidates.take(2).toList());
-          final parsed = PlaylistParser.parse(r.text, sourceName: source.name);
+          final parsed = PlaylistParser.parse(r.text, sourceName: s.name);
           if (parsed.channels.isEmpty) continue;
           loaded = parsed.channels;
           usedUrl = r.url;
           epgUrl = parsed.epgUrl;
+          fallbackSourceName = s.name;
           lastError = null;
           break;
         } catch (e2) {
@@ -192,6 +201,9 @@ class AppState extends ChangeNotifier {
       }
     }
 
+    // A slower earlier selection must never replace the user's latest source.
+    if (generation != _channelLoadGeneration) return;
+
     if (loaded != null) {
       // 同源多地址合并（一个频道保留一个条目，其余作为备用）
       channels = PlaylistParser.mergeDuplicateChannels(loaded);
@@ -199,13 +211,17 @@ class AppState extends ChangeNotifier {
       _mergeChannelPool(channels);
       _rebuildGroups();
       await _store.setLastSourceId(source.id);
-      if (usedUrl != null && usedUrl != source.url) {
+      if (generation != _channelLoadGeneration) return;
+      if (fallbackSourceName != null) {
+        fallbackNote = '原直播源暂时不可用，已使用「$fallbackSourceName」加载频道';
+      } else if (usedUrl != null && usedUrl != source.url) {
         // 并发竞速下镜像可能先返回，用中性文案避免"主地址坏了"的误报
         fallbackNote = '已通过加速通道加载频道列表';
       }
     } else {
       // 3) 全部网络通道失败 → App 内置离线快照
       final offline = await _loadOfflineChannels(source);
+      if (generation != _channelLoadGeneration) return;
       if (offline != null) {
         channels = PlaylistParser.mergeDuplicateChannels(offline);
         activeSource = source;
@@ -218,6 +234,7 @@ class AppState extends ChangeNotifier {
       }
     }
     loading = false;
+    _loadingSourceId = null;
     notifyListeners();
   }
 
@@ -351,6 +368,11 @@ class AppState extends ChangeNotifier {
 
   Future<void> removeSource(PlaySource source) async {
     if (source.builtIn) return;
+    if (activeSource?.id == source.id || _loadingSourceId == source.id) {
+      ++_channelLoadGeneration;
+      loading = false;
+      _loadingSourceId = null;
+    }
     final custom = sources
         .where((s) => !s.builtIn && s.id != source.id)
         .toList();
@@ -370,25 +392,39 @@ class AppState extends ChangeNotifier {
 
   /// 加载某频道今天的节目单（缓存到内存）。
   Future<List<EpgProgram>> loadEpgForChannel(Channel channel) async {
-    final key = channel.epgKey;
+    final url = epgUrl ?? PlaySource.defaultEpgUrl;
+    final today = DateTime.now();
+    final dayKey = '${today.year}-${today.month}-${today.day}';
+    final key = '$url|$dayKey|${channel.epgKey}';
     final cached = _epgCache[key];
     if (cached != null) return cached;
 
-    final url = epgUrl ?? PlaySource.defaultEpgUrl;
-    epgLoading = true;
-    notifyListeners();
+    final requestKey = '$url|$dayKey';
+    final document = _epgDocuments[requestKey];
     try {
-      final bytes = await fetchText(url);
-      final map = EpgParser.parse(bytes, channelName: channel.epgKey);
-      final list = map.values.expand((e) => e).toList()
+      final map = document ?? await _epgRequests.putIfAbsent(requestKey, () async {
+        epgLoading = true;
+        notifyListeners();
+        try {
+          final xml = await fetchText(url);
+          final parsed = EpgParser.parse(xml);
+          _epgDocuments[requestKey] = parsed;
+          return parsed;
+        } finally {
+          _epgRequests.remove(requestKey);
+          epgLoading = _epgRequests.isNotEmpty;
+          notifyListeners();
+        }
+      });
+      final list = map.entries
+          .where((e) => EpgParser.channelMatches(e.key, channel.epgKey))
+          .expand((e) => e.value)
+          .toList()
         ..sort((a, b) => a.start.compareTo(b.start));
       _epgCache[key] = list;
       return list;
     } catch (_) {
       return const [];
-    } finally {
-      epgLoading = false;
-      notifyListeners();
     }
   }
 

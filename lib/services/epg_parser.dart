@@ -106,4 +106,8 @@ class EpgParser {
     if (a == b) return true;
     return a.contains(b) || b.contains(a);
   }
+
+  /// Public channel matcher for already parsed EPG documents.
+  static bool channelMatches(String epgChannel, String channel) =>
+      _sameChannel(epgChannel, channel);
 }
