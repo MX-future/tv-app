@@ -17,6 +17,7 @@ class SettingsStore {
   static const _kLastSourceId = 'last_source_id';
   static const _kKeepScreenOn = 'keep_screen_on';
   static const _kWifiOnly = 'wifi_only';
+  static const _kDarkMode = 'dark_mode';
 
   static Future<SettingsStore> create() async {
     final prefs = await SharedPreferences.getInstance();
@@ -27,8 +28,10 @@ class SettingsStore {
 
   List<PlaySource> get customSources {
     final raw = _prefs.getStringList(_kCustomSources) ?? const [];
-    return _decodeList(raw, (value) =>
-        PlaySource.fromJson(value as Map<String, dynamic>));
+    return _decodeList(
+      raw,
+      (value) => PlaySource.fromJson(value as Map<String, dynamic>),
+    );
   }
 
   Future<void> setCustomSources(List<PlaySource> sources) async {
@@ -50,8 +53,10 @@ class SettingsStore {
 
   List<Channel> get recent {
     final raw = _prefs.getStringList(_kRecent) ?? const [];
-    return _decodeList(raw, (value) =>
-        Channel.fromJson(value as Map<String, dynamic>));
+    return _decodeList(
+      raw,
+      (value) => Channel.fromJson(value as Map<String, dynamic>),
+    );
   }
 
   List<T> _decodeList<T>(List<String> raw, T Function(Object?) decode) {
@@ -94,5 +99,12 @@ class SettingsStore {
 
   Future<void> setWifiOnly(bool value) async {
     await _prefs.setBool(_kWifiOnly, value);
+  }
+
+  /// 夜间主题（晨雾 / 液态光）
+  bool get darkMode => _prefs.getBool(_kDarkMode) ?? false;
+
+  Future<void> setDarkMode(bool value) async {
+    await _prefs.setBool(_kDarkMode, value);
   }
 }

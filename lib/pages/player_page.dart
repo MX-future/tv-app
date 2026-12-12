@@ -8,7 +8,9 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../app.dart';
-import '../widgets/channel_logo.dart';
+import '../theme/app_palette.dart';
+import '../widgets/aurora_background.dart';
+import '../widgets/glass.dart';
 import '../models/channel.dart';
 import '../state/app_state.dart';
 
@@ -67,7 +69,11 @@ class _PlayerPageState extends State<PlayerPage> {
     _player = Player();
     _controller = VideoController(_player);
     _listenPlayer();
-    _openChannel(_index, first: true);
+    // AppScope.of 依赖 InheritedWidget，只能在首帧之后取；
+    // 直接在 initState 里调用会在 debug 下抛依赖断言（release 下静默失败）。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _openChannel(_index, first: true);
+    });
   }
 
   @override
@@ -301,7 +307,9 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   void _switchBy(int delta) {
-    _openChannel((_index + delta + widget.channels.length) % widget.channels.length);
+    _openChannel(
+      (_index + delta + widget.channels.length) % widget.channels.length,
+    );
     if (_fullscreen) _flashOverlay(); // 竖屏信息区常显，无需刷新覆盖层
   }
 
@@ -331,10 +339,14 @@ class _PlayerPageState extends State<PlayerPage> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && _fullscreen) _exitFullscreen();
       },
-      child: Scaffold(
-        backgroundColor: _fullscreen ? Colors.black : const Color(0xFF0A0A0C),
-        body: _fullscreen ? _buildFullscreen(channel) : _buildPortrait(channel),
-      ),
+      child: _fullscreen
+          ? Scaffold(
+              backgroundColor: Colors.black,
+              body: _buildFullscreen(channel),
+            )
+          : AuroraScaffold(
+              child: SafeArea(bottom: false, child: _buildPortrait(channel)),
+            ),
     );
   }
 
@@ -367,190 +379,126 @@ class _PlayerPageState extends State<PlayerPage> {
     );
   }
 
-  /// 竖屏布局：画面上方固定，下方是频道信息与操作。
+  /// 竖屏布局：画面通栏在上，信息与操作在下。
+  ///
+  /// 信息卡**不压画面**——视频属内容层，材质不许盖在上面。
   Widget _buildPortrait(Channel channel) {
     final state = AppScope.of(context);
+    final p = AppPalette.of(context);
     final fav = state.isFavorite(channel);
     final recentSiblings = _recentSiblings(state, channel);
-    return SafeArea(
-      bottom: false,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildPortraitHeader(channel, state, p, fav),
+        ClipRRect(
+          borderRadius: const BorderRadius.vertical(
+            bottom: Radius.circular(22),
+          ),
+          child: AspectRatio(
+            aspectRatio: 16 / 9,
+            child: _buildVideoSurface(channel),
+          ),
+        ),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, box) => SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: box.maxHeight),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_altNote != null) _buildAltNote(p),
+                    if (_error != null)
+                      _buildErrorCard(channel)
+                    else
+                      _buildInfoCard(channel),
+                    if (_error == null && _candidates.length > 1)
+                      _buildLineSelector(p),
+                    if (_error == null && recentSiblings.isNotEmpty)
+                      _buildRecentRow(p, recentSiblings),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        _buildHint(p),
+        _buildPortraitActions(p),
+      ],
+    );
+  }
+
+  Widget _buildPortraitHeader(
+    Channel channel,
+    AppState state,
+    AppPalette p,
+    bool fav,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 2, 8, 8),
+      child: Row(
         children: [
-          // 顶部：返回 / 频道名 / 收藏
-          Padding(
-            padding: const EdgeInsets.fromLTRB(4, 2, 8, 6),
-            child: Row(
-              children: [
-                IconButton(
-                  icon: const Icon(Icons.arrow_back),
-                  onPressed: () => Navigator.of(context).maybePop(),
-                ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        channel.displayName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${channel.group} · ${_index + 1}/${widget.channels.length}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFF98989D),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  tooltip: fav ? '取消收藏' : '收藏',
-                  icon: Icon(
-                    fav ? Icons.star : Icons.star_border,
-                    color: fav ? const Color(0xFFFFC107) : Colors.white,
-                  ),
-                  onPressed: () => state.toggleFavorite(channel),
-                ),
-              ],
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            icon: Icon(
+              Icons.arrow_back_ios_new_rounded,
+              size: 18,
+              color: p.text,
             ),
+            onPressed: () => Navigator.of(context).maybePop(),
           ),
-          // 画面
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(14),
-              child: AspectRatio(
-                aspectRatio: 16 / 9,
-                child: _buildVideoSurface(channel),
-              ),
-            ),
-          ),
-          // 信息区
           Expanded(
-            child: ListView(
-              padding: EdgeInsets.fromLTRB(
-                16,
-                14,
-                16,
-                24 + MediaQuery.paddingOf(context).bottom,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                if (_altNote != null) ...[
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.swap_horiz,
-                        size: 14,
-                        color: Color(0xFFFFC107),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          _altNote!,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFFFFC107),
-                          ),
-                        ),
-                      ),
-                    ],
+                Text(
+                  channel.displayName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 17.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.3,
+                    color: p.text,
                   ),
-                  const SizedBox(height: 10),
-                ],
-                if (_error != null)
-                  _buildErrorCard(channel)
-                else
-                  _buildInfoCard(channel),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _portraitAction(
-                        icon: Icons.skip_previous,
-                        label: '上一频道',
-                        onTap: () => _switchBy(-1),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _portraitAction(
-                        icon: Icons.fullscreen,
-                        label: '全屏',
-                        onTap: _enterFullscreen,
-                        primary: true,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _portraitAction(
-                        icon: Icons.skip_next,
-                        label: '下一频道',
-                        onTap: () => _switchBy(1),
-                      ),
-                    ),
-                  ],
                 ),
-                if (recentSiblings.isNotEmpty) ...[
-                  const SizedBox(height: 20),
-                  Row(
-                    children: [
-                      const Text(
-                        '最近观看',
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const Spacer(),
-                      Text(
-                        '左右滑动可换台',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: Color(0xFF6E6E73),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    height: 74,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: recentSiblings.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 10),
-                      itemBuilder: (_, i) => _buildRecentChip(recentSiblings[i]),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.swipe,
-                      size: 14,
-                      color: Color(0xFF6E6E73),
-                    ),
-                    const SizedBox(width: 6),
-                    const Expanded(
-                      child: Text(
-                        '画面上左右滑动可换台，双击画面进入全屏',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: Color(0xFF6E6E73),
-                        ),
-                      ),
-                    ),
-                  ],
+                const SizedBox(height: 2),
+                Text(
+                  '${channel.group} · ${_index + 1} / ${widget.channels.length}',
+                  style: TextStyle(fontSize: 10.5, color: p.text3),
                 ),
               ],
+            ),
+          ),
+          IconButton(
+            tooltip: fav ? '取消收藏' : '收藏',
+            visualDensity: VisualDensity.compact,
+            icon: Icon(
+              fav ? Icons.star_rounded : Icons.star_border_rounded,
+              size: 20,
+              color: fav ? p.accent : p.text3,
+            ),
+            onPressed: () => state.toggleFavorite(channel),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAltNote(AppPalette p) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Row(
+        children: [
+          Icon(Icons.swap_horiz_rounded, size: 14, color: p.warn),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              _altNote!,
+              style: TextStyle(fontSize: 11.5, color: p.warn),
             ),
           ),
         ],
@@ -558,8 +506,9 @@ class _PlayerPageState extends State<PlayerPage> {
     );
   }
 
-  /// 竖屏下的画面区域：视频 + 缓冲/错误层 + 全屏按钮。
+  /// 竖屏下的画面区域：视频 + 缓冲/错误层 + 直播标记 + 全屏按钮。
   Widget _buildVideoSurface(Channel channel) {
+    final p = AppPalette.of(context);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onDoubleTap: _enterFullscreen,
@@ -571,6 +520,7 @@ class _PlayerPageState extends State<PlayerPage> {
       child: Stack(
         fit: StackFit.expand,
         children: [
+          const ColoredBox(color: Colors.black),
           Video(
             key: _videoKey,
             controller: _controller,
@@ -578,10 +528,43 @@ class _PlayerPageState extends State<PlayerPage> {
           ),
           if (_buffering && _error == null) _buildBuffering(),
           if (_error != null) _buildErrorOverlay(channel, compact: true),
+          // 直播标记：半透明深底小胶囊，不抢画面
+          Positioned(
+            left: 9,
+            top: 9,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(7, 3, 9, 3),
+              decoration: BoxDecoration(
+                color: p.livePill,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 5,
+                    height: 5,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFFF4D5E),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 5),
+                  const Text(
+                    '直播中',
+                    style: TextStyle(
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
           if (_error == null)
             Positioned(
-              right: 6,
-              bottom: 6,
+              right: 10,
+              bottom: 12,
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: _enterFullscreen,
@@ -589,7 +572,7 @@ class _PlayerPageState extends State<PlayerPage> {
                   padding: EdgeInsets.all(6),
                   // 不加底色：亮画面上靠投影保证可见
                   child: Icon(
-                    Icons.fullscreen,
+                    Icons.fullscreen_rounded,
                     size: 22,
                     color: Colors.white,
                     shadows: [
@@ -606,50 +589,104 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   Widget _buildBuffering() {
-    return const Center(
+    return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SizedBox(
-            width: 36,
-            height: 36,
-            child: CircularProgressIndicator(strokeWidth: 3),
+          const SizedBox(
+            width: 26,
+            height: 26,
+            child: CircularProgressIndicator(
+              strokeWidth: 2.4,
+              color: Colors.white70,
+              backgroundColor: Colors.white24,
+            ),
           ),
-          SizedBox(height: 12),
-          Text('加载中…', style: TextStyle(fontSize: 13, color: Colors.white70)),
+          const SizedBox(height: 10),
+          Text(
+            '加载中…',
+            style: TextStyle(
+              fontSize: 11.5,
+              color: Colors.white.withValues(alpha: 0.7),
+            ),
+          ),
         ],
       ),
     );
   }
 
-  /// 竖屏操作按钮。
-  Widget _portraitAction({
-    required IconData icon,
-    required String label,
-    required VoidCallback onTap,
+  /// 竖屏底部三个操作按钮。
+  Widget _buildPortraitActions(AppPalette p) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        2,
+        16,
+        MediaQuery.viewPaddingOf(context).bottom + 10,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _actPill(
+              p,
+              '上一频道',
+              Icons.skip_previous_rounded,
+              () => _switchBy(-1),
+            ),
+          ),
+          const SizedBox(width: 9),
+          Expanded(
+            child: _actPill(
+              p,
+              '全屏',
+              Icons.fullscreen_rounded,
+              _enterFullscreen,
+              primary: true,
+            ),
+          ),
+          const SizedBox(width: 9),
+          Expanded(
+            child: _actPill(
+              p,
+              '下一频道',
+              Icons.skip_next_rounded,
+              () => _switchBy(1),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _actPill(
+    AppPalette p,
+    String label,
+    IconData icon,
+    VoidCallback onTap, {
     bool primary = false,
   }) {
-    final bg = primary ? const Color(0xFFFA2D48) : const Color(0xFF1C1C1E);
-    final fg = primary ? Colors.white : const Color(0xFFEBEBF5);
-    return Material(
-      color: bg,
-      borderRadius: BorderRadius.circular(12),
+    return SoftCard(
+      borderRadius: BorderRadius.circular(999),
+      fill: primary ? p.accentSoft : p.fieldFill,
+      borderColor: primary ? p.accentBorder : p.fieldBorder,
+      topSheen: false,
+      showShadow: false,
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 11),
+        borderRadius: BorderRadius.circular(999),
+        child: SizedBox(
+          height: 42,
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 17, color: fg),
-              const SizedBox(width: 6),
+              Icon(icon, size: 16, color: primary ? p.accentText : p.textSub),
+              const SizedBox(width: 5),
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w600,
-                  color: fg,
+                  color: primary ? p.accentText : p.text,
                 ),
               ),
             ],
@@ -659,7 +696,57 @@ class _PlayerPageState extends State<PlayerPage> {
     );
   }
 
-  /// 最近观看中、当前列表里也存在、且不是正在播放的频道（用于快捷换台）。
+  Widget _buildHint(AppPalette p) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+      child: Text(
+        '双击画面进入全屏 · 点播放地址复制链接',
+        style: TextStyle(fontSize: 10, color: p.text3),
+      ),
+    );
+  }
+
+  /// 切换播放线路（点击序号直接换候选地址）。
+  void _selectCandidate(int index) {
+    if (index < 0 || index >= _candidates.length || index == _candidateIndex) {
+      return;
+    }
+    _hasPlayed = false;
+    _recoverTimer?.cancel();
+    _recoverTimer = null;
+    setState(() {
+      _candidateIndex = index;
+      _buffering = true;
+      _error = null;
+      _altNote = null;
+    });
+    _openUrl(_candidates[index]);
+  }
+
+  Widget _buildRecentRow(AppPalette p, List<Channel> items) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 0, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('最近观看', style: TextStyle(fontSize: 10, color: p.text3)),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 30,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.only(right: 16),
+              itemCount: items.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 7),
+              itemBuilder: (context, i) => _buildRecentChip(items[i], p),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 最近观看里、当前列表里也存在、且不是正在播放的频道（用于快捷换台）。
   List<Channel> _recentSiblings(AppState state, Channel current) {
     final result = <Channel>[];
     for (final c in state.recent) {
@@ -674,44 +761,150 @@ class _PlayerPageState extends State<PlayerPage> {
   int? _indexOfChannel(Channel target) {
     for (var i = 0; i < widget.channels.length; i++) {
       final c = widget.channels[i];
-      if (c.id == target.id || c.normalizedKey == target.normalizedKey) return i;
+      if (c.id == target.id || c.normalizedKey == target.normalizedKey) {
+        return i;
+      }
     }
     return null;
   }
 
-  Widget _buildRecentChip(Channel c) {
+  Widget _buildRecentChip(Channel c, AppPalette p) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
         final i = _indexOfChannel(c);
         if (i != null) _openChannel(i);
       },
-      child: SizedBox(
-        width: 60,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 13),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: p.fieldFill,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: p.fieldBorder),
+        ),
+        child: Text(
+          c.displayName,
+          style: TextStyle(fontSize: 11, color: p.textSub),
+        ),
+      ),
+    );
+  }
+
+  /// 竖屏频道信息卡：播放状态、直播源、当前线路、播放地址（可复制）。
+  /// 竖屏频道信息卡：播放状态、分组、直播源、线路、地址（可复制）。
+  Widget _buildInfoCard(Channel channel) {
+    final p = AppPalette.of(context);
+    final total = _candidates.isEmpty ? 1 : _candidates.length;
+    final playing = _candidates.isEmpty
+        ? channel.url
+        : _candidates[_candidateIndex.clamp(0, total - 1)];
+    final statusColor = _buffering ? p.warn : p.ok;
+    final valueStyle = TextStyle(fontSize: 11, color: p.textSub);
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      child: SoftCard(
+        borderRadius: BorderRadius.circular(22),
+        padding: const EdgeInsets.fromLTRB(16, 15, 14, 14),
         child: Column(
-          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: 46,
-              height: 46,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: const Color(0xFF1C1C1E),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: ChannelLogo(
-                logoUrl: c.logo,
-                name: c.displayName,
-                size: 28,
+            Row(
+              children: [
+                Container(
+                  width: 6.5,
+                  height: 6.5,
+                  decoration: BoxDecoration(
+                    color: statusColor,
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: statusColor.withValues(alpha: 0.45),
+                        blurRadius: 6,
+                        spreadRadius: 1,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 7),
+                Text(
+                  _buffering ? '缓冲中…' : '正在播放',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: p.text,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  '线路 ${_candidateIndex + 1} / $total',
+                  style: TextStyle(fontSize: 10, color: p.text3),
+                ),
+              ],
+            ),
+            const SizedBox(height: 13),
+            _infoRow(
+              p,
+              '频道分组',
+              Text(
+                channel.group,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: valueStyle,
               ),
             ),
-            const SizedBox(height: 6),
-            Text(
-              c.displayName,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 11, color: Color(0xFF98989D)),
+            _infoRow(
+              p,
+              '直播源',
+              Text(
+                channel.sourceName ?? '内置直播源',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: valueStyle,
+              ),
+            ),
+            _infoRow(
+              p,
+              '播放线路',
+              Row(
+                children: [
+                  Text(
+                    total <= 1
+                        ? '仅 1 条线路可用'
+                        : '第 ${_candidateIndex + 1} / $total 条',
+                    style: valueStyle.copyWith(
+                      color: _candidateIndex > 0 ? p.warn : p.textSub,
+                    ),
+                  ),
+                  if (_candidateIndex > 0) ...[
+                    const SizedBox(width: 6),
+                    Text('备用源', style: TextStyle(fontSize: 10, color: p.warn)),
+                  ],
+                ],
+              ),
+            ),
+            _infoRow(
+              p,
+              '播放地址',
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _copyUrl(playing),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        playing,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 10, color: p.textSub),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Icon(Icons.copy_rounded, size: 12, color: p.text3),
+                  ],
+                ),
+              ),
             ),
           ],
         ),
@@ -719,137 +912,82 @@ class _PlayerPageState extends State<PlayerPage> {
     );
   }
 
-  /// 竖屏频道信息卡：播放状态、直播源、当前线路、播放地址（可复制）。
-  Widget _buildInfoCard(Channel channel) {
+  /// 播放线路选择：App 里本来就有 9 条候选地址，做成可直接点的序号。
+  Widget _buildLineSelector(AppPalette p) {
     final total = _candidates.length;
-    final playing = _candidates.isEmpty
-        ? channel.url
-        : _candidates[_candidateIndex.clamp(0, total - 1)];
-    final statusColor =
-        _buffering ? const Color(0xFFFFC107) : const Color(0xFF4CAF50);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 14, 12, 16),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1C1C1E),
-        borderRadius: BorderRadius.circular(16),
-      ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // 状态行
           Row(
             children: [
-              Container(
-                width: 7,
-                height: 7,
-                decoration: BoxDecoration(
-                  color: statusColor,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 7),
-              Text(
-                _buffering ? '缓冲中…' : '正在播放',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: statusColor,
-                ),
-              ),
+              Text('播放线路', style: TextStyle(fontSize: 10, color: p.text3)),
               const Spacer(),
               Text(
-                '频道 ${_index + 1} / ${widget.channels.length}',
-                style: const TextStyle(fontSize: 11.5, color: Color(0xFF6E6E73)),
+                '已选 ${_candidateIndex + 1}',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                  color: p.accentText,
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          const Divider(height: 1, thickness: 1, color: Color(0xFF2C2C2E)),
-          _infoRow(
-            '频道分组',
-            Text(
-              channel.group,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12.5, color: Color(0xFFE5E5EA)),
-            ),
-          ),
-          _infoRow(
-            '直播源',
-            Text(
-              channel.sourceName ?? '内置直播源',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12.5, color: Color(0xFFE5E5EA)),
-            ),
-          ),
-          _infoRow(
-            '播放线路',
-            Row(
-              children: [
-                Text(
-                  total <= 1 ? '仅 1 条线路可用' : '第 ${_candidateIndex + 1} / $total 条',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: _candidateIndex > 0
-                        ? const Color(0xFFFFC107)
-                        : const Color(0xFFE5E5EA),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              for (var i = 0; i < total; i++)
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(left: i == 0 ? 0 : 6),
+                    child: _lineChip(p, i),
                   ),
                 ),
-                if (_candidateIndex > 0) ...[
-                  const SizedBox(width: 6),
-                  const Text(
-                    '备用源',
-                    style: TextStyle(fontSize: 11, color: Color(0xFFFFC107)),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          _infoRow(
-            '播放地址',
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => _copyUrl(playing),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      playing,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        color: Color(0xFF98989D),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  const Icon(
-                    Icons.copy_rounded,
-                    size: 14,
-                    color: Color(0xFF6E6E73),
-                  ),
-                ],
-              ),
-            ),
+            ],
           ),
         ],
       ),
     );
   }
 
-  Widget _infoRow(String label, Widget value) {
+  Widget _lineChip(AppPalette p, int index) {
+    final selected = index == _candidateIndex;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _selectCandidate(index),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        height: 30,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: selected ? p.accentSoft : p.fieldFill,
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(color: selected ? p.accentBorder : p.fieldBorder),
+        ),
+        child: Text(
+          '${index + 1}',
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+            color: selected ? p.accentText : p.textSub,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _infoRow(AppPalette p, String label, Widget value) {
     return Padding(
-      padding: const EdgeInsets.only(top: 11),
+      padding: const EdgeInsets.only(top: 9),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           SizedBox(
-            width: 62,
+            width: 52,
             child: Text(
               label,
-              style: const TextStyle(fontSize: 12, color: Color(0xFF6E6E73)),
+              style: TextStyle(fontSize: 10.5, color: p.text3),
             ),
           ),
           Expanded(child: value),
@@ -860,15 +998,16 @@ class _PlayerPageState extends State<PlayerPage> {
 
   void _copyUrl(String url) {
     Clipboard.setData(ClipboardData(text: url));
+    final p = AppPalette.of(context);
     final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: const Text(
           '播放地址已复制',
-          style: TextStyle(fontSize: 13, color: Colors.white),
+          style: TextStyle(fontSize: 12.5, color: Colors.white),
         ),
         duration: const Duration(seconds: 2),
-        backgroundColor: const Color(0xFF2C2C2E),
+        backgroundColor: p.snackBg,
         margin: EdgeInsets.fromLTRB(16, 0, 16, bottomInset + 16),
       ),
     );
@@ -876,63 +1015,60 @@ class _PlayerPageState extends State<PlayerPage> {
 
   /// 竖屏下的播放失败卡片（含完整错误原因与操作）。
   Widget _buildErrorCard(Channel channel) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1C1C1E),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.redAccent.withValues(alpha: 0.35)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.error_outline, size: 16, color: Colors.redAccent),
-              const SizedBox(width: 6),
-              const Text(
-                '播放失败',
-                style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.redAccent,
+    final p = AppPalette.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      child: SoftCard(
+        borderRadius: BorderRadius.circular(22),
+        borderColor: p.danger.withValues(alpha: 0.35),
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.error_outline_rounded, size: 16, color: p.danger),
+                const SizedBox(width: 6),
+                Text(
+                  '播放失败',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: p.danger,
+                  ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            _error ?? '',
-            style: const TextStyle(
-              fontSize: 12,
-              height: 1.5,
-              color: Color(0xFF98989D),
+              ],
             ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              FilledButton.icon(
-                onPressed: _retry,
-                icon: const Icon(Icons.refresh, size: 16),
-                label: const Text('重试'),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, 36),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            const SizedBox(height: 8),
+            Text(
+              _error ?? '',
+              style: TextStyle(fontSize: 11.5, height: 1.6, color: p.textSub),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                FilledButton.icon(
+                  onPressed: _retry,
+                  icon: const Icon(Icons.refresh, size: 15),
+                  label: const Text('重试', style: TextStyle(fontSize: 12.5)),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 34),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              OutlinedButton(
-                onPressed: () => _switchBy(1),
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(0, 36),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                const SizedBox(width: 10),
+                OutlinedButton(
+                  onPressed: () => _switchBy(1),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 34),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text('下一个频道', style: TextStyle(fontSize: 12.5)),
                 ),
-                child: const Text('下一个频道'),
-              ),
-            ],
-          ),
-        ],
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -988,7 +1124,10 @@ class _PlayerPageState extends State<PlayerPage> {
                     const SizedBox(height: 2),
                     Text(
                       _altNote!,
-                      style: const TextStyle(fontSize: 11.5, color: Color(0xFFFFC107)),
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: Color(0xFFFFC107),
+                      ),
                     ),
                   ],
                 ],
@@ -1116,5 +1255,4 @@ class _PlayerPageState extends State<PlayerPage> {
       ),
     );
   }
-
 }

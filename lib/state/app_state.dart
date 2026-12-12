@@ -105,6 +105,9 @@ class AppState extends ChangeNotifier {
   /// 仅 WiFi 下播放（移动数据时弹窗提醒）
   bool wifiOnly = false;
 
+  /// 夜间主题（false = 晨雾日间，true = 液态光夜间）
+  bool darkMode = false;
+
   // ---------- 初始化 ----------
 
   Future<void> init() async {
@@ -114,6 +117,7 @@ class AppState extends ChangeNotifier {
     recent = _store.recent;
     keepScreenOn = _store.keepScreenOn;
     wifiOnly = _store.wifiOnly;
+    darkMode = _store.darkMode;
     // 立即刷新 UI：源条立即可见，不依赖网络请求完成
     notifyListeners();
 
@@ -251,7 +255,8 @@ class AppState extends ChangeNotifier {
     // 指定超时时走真实请求（EPG 文件较大），否则用可注入的 fetchText 便于测试
     final fetch = timeoutSeconds == null
         ? fetchText
-        : (String u) => StreamLoader.fetchText(u, timeoutSeconds: timeoutSeconds);
+        : (String u) =>
+              StreamLoader.fetchText(u, timeoutSeconds: timeoutSeconds);
     final completer = Completer<({String url, String text})>();
     var pending = urls.length;
     final errors = <String>[];
@@ -357,9 +362,7 @@ class AppState extends ChangeNotifier {
   // ---------- 自定义源管理 ----------
 
   Future<void> addCustomSource(String name, String url) async {
-    final custom = sources
-        .where((s) => !s.builtIn)
-        .toList();
+    final custom = sources.where((s) => !s.builtIn).toList();
     custom.insert(
       0,
       PlaySource(
@@ -431,10 +434,7 @@ class AppState extends ChangeNotifier {
 
     if (!force && _epgFailedKey == dayStamp) {
       // 本日已确认不可用，直接返回失败，不再重复等待超时
-      return EpgLoadResult(
-        const [],
-        error: _epgFailedMessage ?? '节目单源不可用',
-      );
+      return EpgLoadResult(const [], error: _epgFailedMessage ?? '节目单源不可用');
     }
     if (force) {
       _epgFailedKey = null;
@@ -449,28 +449,34 @@ class AppState extends ChangeNotifier {
 
     final document = _epgDocuments[dayStamp];
     try {
-      final map = document ?? await _epgRequests.putIfAbsent(dayStamp, () async {
-        epgLoading = true;
-        notifyListeners();
-        try {
-          final r = await _fetchFirst(urls, timeoutSeconds: _epgTimeoutSeconds);
-          final parsed = EpgParser.parse(r.text);
-          if (parsed.isEmpty) {
-            throw Exception('节目单内容为空');
-          }
-          _epgDocuments[dayStamp] = parsed;
-          return parsed;
-        } finally {
-          _epgRequests.remove(dayStamp);
-          epgLoading = _epgRequests.isNotEmpty;
-          notifyListeners();
-        }
-      });
-      final list = map.entries
-          .where((e) => EpgParser.channelMatches(e.key, channel.epgKey))
-          .expand((e) => e.value)
-          .toList()
-        ..sort((a, b) => a.start.compareTo(b.start));
+      final map =
+          document ??
+          await _epgRequests.putIfAbsent(dayStamp, () async {
+            epgLoading = true;
+            notifyListeners();
+            try {
+              final r = await _fetchFirst(
+                urls,
+                timeoutSeconds: _epgTimeoutSeconds,
+              );
+              final parsed = EpgParser.parse(r.text);
+              if (parsed.isEmpty) {
+                throw Exception('节目单内容为空');
+              }
+              _epgDocuments[dayStamp] = parsed;
+              return parsed;
+            } finally {
+              _epgRequests.remove(dayStamp);
+              epgLoading = _epgRequests.isNotEmpty;
+              notifyListeners();
+            }
+          });
+      final list =
+          map.entries
+              .where((e) => EpgParser.channelMatches(e.key, channel.epgKey))
+              .expand((e) => e.value)
+              .toList()
+            ..sort((a, b) => a.start.compareTo(b.start));
       _epgCache[key] = list;
       return EpgLoadResult(list);
     } catch (e) {
@@ -498,6 +504,13 @@ class AppState extends ChangeNotifier {
   Future<void> setWifiOnly(bool value) async {
     wifiOnly = value;
     await _store.setWifiOnly(value);
+    notifyListeners();
+  }
+
+  Future<void> setDarkMode(bool value) async {
+    if (darkMode == value) return;
+    darkMode = value;
+    await _store.setDarkMode(value);
     notifyListeners();
   }
 
