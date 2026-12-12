@@ -152,7 +152,10 @@ class _ChannelListPageState extends State<ChannelListPage> {
                 cursorColor: p.accent,
                 cursorHeight: 15,
                 decoration: InputDecoration(
-                  isCollapsed: true,
+                  // 不用 isCollapsed：它会把内容贴顶塞进固定高度，提示文字因此偏上；
+                  // isDense + 零内边距会让输入行在胶囊内垂直居中，也不再多出 16px 左缩进。
+                  isDense: true,
+                  contentPadding: EdgeInsets.zero,
                   filled: false,
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
