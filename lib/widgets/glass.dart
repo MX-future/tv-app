@@ -23,6 +23,7 @@ class GlassPanel extends StatelessWidget {
     this.fill,
     this.showSheen = true,
     this.showShadow = true,
+    this.showRim = true,
   });
 
   final Widget child;
@@ -34,6 +35,10 @@ class GlassPanel extends StatelessWidget {
   final Color? fill;
   final bool showSheen;
   final bool showShadow;
+
+  /// 1px 渐变描边。贴着屏幕边的面板（如列表页悬浮头部）要关掉：
+  /// 描边三面落在屏幕边缘上，会变成一圈多余的细线。
+  final bool showRim;
 
   @override
   Widget build(BuildContext context) {
@@ -92,16 +97,17 @@ class GlassPanel extends StatelessWidget {
       child: Stack(
         children: [
           body,
-          Positioned.fill(
-            child: IgnorePointer(
-              child: CustomPaint(
-                painter: _GlassRimPainter(
-                  radius: borderRadius,
-                  colors: [p.glassRim1, p.glassRim2, p.glassRim3],
+          if (showRim)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: CustomPaint(
+                  painter: _GlassRimPainter(
+                    radius: borderRadius,
+                    colors: [p.glassRim1, p.glassRim2, p.glassRim3],
+                  ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );

@@ -69,6 +69,8 @@ class _ChannelListPageState extends State<ChannelListPage> {
     return GlassPanel(
       borderRadius: const BorderRadius.vertical(bottom: Radius.circular(24)),
       showShadow: false,
+      // 头部三面贴屏幕边，1px 描边会变成一圈多余细线，这里只保留底部弧线处的柔和过渡
+      showRim: false,
       sigma: 30,
       // 填充压到三成：太实就只剩一块黑条，磨砂要「看见内容被糊掉」才算数
       fill: p.glassFill.withValues(alpha: p.glassFill.a * 0.56),
@@ -253,9 +255,9 @@ class _ChannelListPageState extends State<ChannelListPage> {
   Widget _buildGrid(List<Channel> channels, double topInset) {
     return GridView.builder(
       padding: EdgeInsets.fromLTRB(
-        18,
+        15,
         topInset + 6,
-        18,
+        15,
         96 + MediaQuery.paddingOf(context).bottom,
       ),
       gridDelegate: _gridDelegate,
@@ -271,9 +273,9 @@ class _ChannelListPageState extends State<ChannelListPage> {
   /// 避免宽屏下 4 列拉出一片空档。
   static const _gridDelegate = SliverGridDelegateWithMaxCrossAxisExtent(
     maxCrossAxisExtent: 92,
-    mainAxisSpacing: 8,
-    crossAxisSpacing: 7,
-    mainAxisExtent: 84,
+    mainAxisSpacing: 10,
+    crossAxisSpacing: 6,
+    mainAxisExtent: 74,
   );
 
   Widget _buildGroupedList(AppState state, double topInset) {
@@ -462,9 +464,11 @@ class _ChannelTile extends StatelessWidget {
           ChannelBadge(
             logoUrl: channel.logo,
             name: channel.displayName,
-            size: 56,
+            size: 64,
+            height: 48,
+            radius: 15,
           ),
-          const SizedBox(height: 5),
+          const SizedBox(height: 6),
           Text(
             channel.displayName,
             maxLines: 1,
