@@ -8,7 +8,7 @@ import '../theme/app_palette.dart';
 import '../widgets/aurora_background.dart';
 import '../widgets/glass.dart';
 
-/// "我的"页：直播源管理、外观、设置、关于。
+/// "我的"页：直播源管理、设置、关于。
 class MinePage extends StatelessWidget {
   const MinePage({super.key});
 
@@ -34,8 +34,6 @@ class MinePage extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
-            const _SectionTitle('外观'),
-            _AppearanceCard(state: state),
             const SizedBox(height: 18),
             const _SectionTitle('直播源'),
             _SourcesCard(state: state),
@@ -74,108 +72,6 @@ class _SectionTitle extends StatelessWidget {
   }
 }
 
-/// 外观：两套皮肤二选一。
-class _AppearanceCard extends StatelessWidget {
-  const _AppearanceCard({required this.state});
-
-  final AppState state;
-
-  @override
-  Widget build(BuildContext context) {
-    return SoftCard(
-      borderRadius: BorderRadius.circular(18),
-      padding: const EdgeInsets.all(10),
-      child: Row(
-        children: [
-          Expanded(
-            child: _ThemeOption(
-              label: '晨雾',
-              hint: '日间',
-              icon: Icons.wb_sunny_outlined,
-              selected: !state.darkMode,
-              onTap: () => state.setDarkMode(false),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: _ThemeOption(
-              label: '液态光',
-              hint: '夜间',
-              icon: Icons.dark_mode_outlined,
-              selected: state.darkMode,
-              onTap: () => state.setDarkMode(true),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ThemeOption extends StatelessWidget {
-  const _ThemeOption({
-    required this.label,
-    required this.hint,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final String hint;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = AppPalette.of(context);
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          color: selected ? p.accentSoft : Colors.transparent,
-          borderRadius: BorderRadius.circular(13),
-          border: Border.all(color: selected ? p.accentBorder : p.fieldBorder),
-        ),
-        child: Row(
-          children: [
-            Icon(icon, size: 17, color: selected ? p.accentText : p.text3),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: selected ? p.accentText : p.text,
-                    ),
-                  ),
-                  Text(
-                    hint,
-                    style: TextStyle(
-                      fontSize: 10,
-                      color: selected ? p.accentText : p.text3,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (selected)
-              Icon(Icons.check_circle_rounded, size: 15, color: p.accent),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// 直播源列表。
 class _SourcesCard extends StatelessWidget {
   const _SourcesCard({required this.state});
@@ -185,8 +81,9 @@ class _SourcesCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = AppPalette.of(context);
-    return SoftCard(
+    return GlassPanel(
       borderRadius: BorderRadius.circular(18),
+      sigma: 22,
       child: Column(
         children: [
           for (var i = 0; i < state.sources.length; i++) ...[
@@ -337,8 +234,9 @@ class _SettingsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = AppPalette.of(context);
-    return SoftCard(
+    return GlassPanel(
       borderRadius: BorderRadius.circular(18),
+      sigma: 22,
       child: Column(
         children: [
           _SwitchRow(
@@ -442,8 +340,9 @@ class _AboutCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = AppPalette.of(context);
-    return SoftCard(
+    return GlassPanel(
       borderRadius: BorderRadius.circular(18),
+      sigma: 22,
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

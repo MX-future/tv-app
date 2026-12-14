@@ -105,9 +105,6 @@ class AppState extends ChangeNotifier {
   /// 仅 WiFi 下播放（移动数据时弹窗提醒）
   bool wifiOnly = false;
 
-  /// 夜间主题（false = 晨雾日间，true = 液态光夜间）
-  bool darkMode = false;
-
   // ---------- 初始化 ----------
 
   Future<void> init() async {
@@ -117,7 +114,6 @@ class AppState extends ChangeNotifier {
     recent = _store.recent;
     keepScreenOn = _store.keepScreenOn;
     wifiOnly = _store.wifiOnly;
-    darkMode = _store.darkMode;
     // 立即刷新 UI：源条立即可见，不依赖网络请求完成
     notifyListeners();
 
@@ -504,13 +500,6 @@ class AppState extends ChangeNotifier {
   Future<void> setWifiOnly(bool value) async {
     wifiOnly = value;
     await _store.setWifiOnly(value);
-    notifyListeners();
-  }
-
-  Future<void> setDarkMode(bool value) async {
-    if (darkMode == value) return;
-    darkMode = value;
-    await _store.setDarkMode(value);
     notifyListeners();
   }
 

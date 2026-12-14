@@ -30,6 +30,7 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     final inset = MediaQuery.viewPaddingOf(context).bottom;
+    final p = AppPalette.of(context);
     return AuroraScaffold(
       bottomNavigationBar: Padding(
         padding: EdgeInsets.fromLTRB(14, 0, 14, inset > 0 ? inset + 6 : 14),
@@ -37,6 +38,8 @@ class _HomePageState extends State<HomePage> {
           height: 60,
           child: GlassPanel(
             borderRadius: BorderRadius.circular(999),
+            // 比头部实一档：下面滑过的台标字不能跟导航文字抢读
+            fill: p.glassFill.withValues(alpha: p.glassFill.a * 0.94),
             padding: const EdgeInsets.symmetric(horizontal: 6),
             child: Row(
               children: [

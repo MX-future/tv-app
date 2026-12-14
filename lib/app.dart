@@ -55,18 +55,12 @@ class _TvAppState extends State<TvApp> {
   Widget build(BuildContext context) {
     return AppScope(
       notifier: _state,
-      child: ListenableBuilder(
-        listenable: _state,
-        builder: (context, _) {
-          // 两套皮肤共用同一份结构，只换令牌：切换主题 = 换调色板
-          final palette = _state.darkMode ? AppPalette.night : AppPalette.day;
-          return MaterialApp(
-            title: '电视直播',
-            debugShowCheckedModeBanner: false,
-            theme: AppTheme.of(palette),
-            home: const HomePage(),
-          );
-        },
+      child: MaterialApp(
+        title: '电视直播',
+        debugShowCheckedModeBanner: false,
+        // 只有一套「玄墨」深色皮肤：近纯黑底 + 亮红点缀 + 毛玻璃功能层
+        theme: AppTheme.of(AppPalette.ink),
+        home: const HomePage(),
       ),
     );
   }

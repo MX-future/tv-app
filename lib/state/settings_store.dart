@@ -17,8 +17,6 @@ class SettingsStore {
   static const _kLastSourceId = 'last_source_id';
   static const _kKeepScreenOn = 'keep_screen_on';
   static const _kWifiOnly = 'wifi_only';
-  static const _kDarkMode = 'dark_mode';
-
   static Future<SettingsStore> create() async {
     final prefs = await SharedPreferences.getInstance();
     return SettingsStore._(prefs);
@@ -99,12 +97,5 @@ class SettingsStore {
 
   Future<void> setWifiOnly(bool value) async {
     await _prefs.setBool(_kWifiOnly, value);
-  }
-
-  /// 夜间主题（晨雾 / 液态光）
-  bool get darkMode => _prefs.getBool(_kDarkMode) ?? false;
-
-  Future<void> setDarkMode(bool value) async {
-    await _prefs.setBool(_kDarkMode, value);
   }
 }

@@ -9,10 +9,11 @@ import '../widgets/channel_logo.dart';
 import '../widgets/glass.dart';
 import 'player_page.dart';
 
-/// 直播频道列表页（晨雾 / 液态光）。
+/// 直播频道列表页（玄墨）。
 ///
-/// 版式：大标题 + 源胶囊 + 搜索框 + 分组网格；底部内容延伸进导航胶囊，
-/// 让玻璃有东西可模糊。
+/// 版式：玻璃头部（大标题 + 源胶囊 + 搜索框）悬浮在内容之上，
+/// 频道格子从玻璃下面穿过——磨砂有东西可模糊才看得出来，这是全页
+/// 唯一的真玻璃；底部内容同样延伸进导航胶囊。
 class ChannelListPage extends StatefulWidget {
   const ChannelListPage({super.key});
 
@@ -34,35 +35,70 @@ class _ChannelListPageState extends State<ChannelListPage> {
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final p = AppPalette.of(context);
+    final topInset = _headerHeight(context);
     return AuroraScaffold(
-      child: SafeArea(
-        bottom: false,
+      child: Stack(
+        children: [
+          // 内容层从屏幕顶端排起，靠内边距把首行让到玻璃下面
+          Positioned.fill(child: _buildBody(state, topInset)),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: _buildGlassHeader(state, p),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---------- 玻璃头部 ----------
+
+  /// 头部各行高度固定，才能算出内容要下移多少让出玻璃。
+  static const double _titleRowH = 48;
+  static const double _sourceBarH = 46;
+  static const double _progressH = 2;
+  static const double _searchH = 42;
+  static const double _headerBodyH =
+      _titleRowH + _sourceBarH + _progressH + _searchH;
+
+  double _headerHeight(BuildContext context) =>
+      MediaQuery.paddingOf(context).top + _headerBodyH;
+
+  Widget _buildGlassHeader(AppState state, AppPalette p) {
+    return GlassPanel(
+      borderRadius: const BorderRadius.vertical(bottom: Radius.circular(24)),
+      showShadow: false,
+      sigma: 30,
+      // 填充压到三成：太实就只剩一块黑条，磨砂要「看见内容被糊掉」才算数
+      fill: p.glassFill.withValues(alpha: p.glassFill.a * 0.56),
+      child: Padding(
+        padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            _buildHeader(state, p),
-            if (state.sources.isNotEmpty) _buildSourceBar(state),
-            if (state.loading)
-              SizedBox(
-                height: 2,
-                child: LinearProgressIndicator(
-                  minHeight: 2,
-                  color: p.accent,
-                  backgroundColor: Colors.transparent,
-                ),
-              ),
-            _buildSearchBar(p),
-            Expanded(child: _buildBody(state)),
+            SizedBox(height: _titleRowH, child: _buildHeader(state, p)),
+            SizedBox(height: _sourceBarH, child: _buildSourceBar(state)),
+            SizedBox(
+              height: _progressH,
+              child: state.loading
+                  ? LinearProgressIndicator(
+                      minHeight: _progressH,
+                      color: p.accent,
+                      backgroundColor: Colors.transparent,
+                    )
+                  : null,
+            ),
+            SizedBox(height: _searchH, child: _buildSearchBar(p)),
           ],
         ),
       ),
     );
   }
 
-  // ---------- 头部 ----------
-
   Widget _buildHeader(AppState state, AppPalette p) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(22, 10, 10, 4),
+      padding: const EdgeInsets.fromLTRB(22, 2, 10, 0),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
@@ -97,7 +133,7 @@ class _ChannelListPageState extends State<ChannelListPage> {
   Widget _buildSourceBar(AppState state) {
     final p = AppPalette.of(context);
     return SizedBox(
-      height: 46,
+      height: double.infinity,
       child: ListView.separated(
         padding: const EdgeInsets.fromLTRB(22, 6, 22, 8),
         scrollDirection: Axis.horizontal,
@@ -123,7 +159,7 @@ class _ChannelListPageState extends State<ChannelListPage> {
 
   Widget _buildSearchBar(AppPalette p) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(22, 4, 22, 2),
+      padding: const EdgeInsets.fromLTRB(22, 3, 22, 3),
       child: Container(
         height: 36,
         padding: const EdgeInsets.symmetric(horizontal: 13),
@@ -181,7 +217,7 @@ class _ChannelListPageState extends State<ChannelListPage> {
 
   // ---------- 主体 ----------
 
-  Widget _buildBody(AppState state) {
+  Widget _buildBody(AppState state, double topInset) {
     final p = AppPalette.of(context);
     if (state.loading && state.channels.isEmpty) {
       return Center(child: CircularProgressIndicator(color: p.accent));
@@ -209,16 +245,16 @@ class _ChannelListPageState extends State<ChannelListPage> {
           ),
         );
       }
-      return _buildGrid(results);
+      return _buildGrid(results, topInset);
     }
-    return _buildGroupedList(state);
+    return _buildGroupedList(state, topInset);
   }
 
-  Widget _buildGrid(List<Channel> channels) {
+  Widget _buildGrid(List<Channel> channels, double topInset) {
     return GridView.builder(
       padding: EdgeInsets.fromLTRB(
         18,
-        6,
+        topInset + 6,
         18,
         96 + MediaQuery.paddingOf(context).bottom,
       ),
@@ -240,7 +276,7 @@ class _ChannelListPageState extends State<ChannelListPage> {
     mainAxisExtent: 84,
   );
 
-  Widget _buildGroupedList(AppState state) {
+  Widget _buildGroupedList(AppState state, double topInset) {
     final p = AppPalette.of(context);
     return RefreshIndicator(
       onRefresh: () async {
@@ -250,6 +286,7 @@ class _ChannelListPageState extends State<ChannelListPage> {
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
+          SliverToBoxAdapter(child: SizedBox(height: topInset)),
           for (final group in state.groups) ...[
             SliverToBoxAdapter(
               child: SectionLabel(

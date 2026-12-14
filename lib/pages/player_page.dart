@@ -804,8 +804,9 @@ class _PlayerPageState extends State<PlayerPage> {
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-      child: SoftCard(
+      child: GlassPanel(
         borderRadius: BorderRadius.circular(22),
+        sigma: 24,
         padding: const EdgeInsets.fromLTRB(16, 15, 14, 14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

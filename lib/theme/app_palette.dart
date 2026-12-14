@@ -21,8 +21,9 @@ class GlowBlob {
 
 /// 应用配色与材质令牌。
 ///
-/// 只有两套：日间「晨雾」与夜间「液态光」。结构完全一致，只换值，
-/// 所以主题切换等于一次重建而不是两套布局。
+/// 只有一套：近纯黑「玄墨」。底色取 Apple Music 的近黑 #0A0A0C，
+/// 点缀色为亮红，玻璃层靠 1px 渐变描边 + 顶部镜面高光立住，
+/// 真正的磨砂来自内容从玻璃下面穿过（导航胶囊压在频道格子上）。
 @immutable
 class AppPalette extends ThemeExtension<AppPalette> {
   const AppPalette({
@@ -121,115 +122,58 @@ class AppPalette extends ThemeExtension<AppPalette> {
   final Color snackBg;
 
   static AppPalette of(BuildContext context) =>
-      Theme.of(context).extension<AppPalette>() ?? AppPalette.day;
+      Theme.of(context).extension<AppPalette>() ?? AppPalette.ink;
 
-  /// 主题一 · 晨雾（日间）
-  static const day = AppPalette(
-    dark: false,
-    page: Color(0xFFEFF7FB),
-    blobs: [
-      GlowBlob(
-        color: Color(0x9EA6E2F4),
-        align: Alignment(-0.625, -0.743),
-        radius: 0.53,
-      ),
-      GlowBlob(
-        color: Color(0xA8B7EFDC),
-        align: Alignment(0.688, 0.143),
-        radius: 0.47,
-      ),
-      GlowBlob(
-        color: Color(0x80DAD6FB),
-        align: Alignment(0.313, 0.914),
-        radius: 0.56,
-      ),
-      GlowBlob(
-        color: Color(0x61FFE7C9),
-        align: Alignment(0.688, 0.543),
-        radius: 0.375,
-      ),
-    ],
-    text: Color(0xFF22414E),
-    textSub: Color(0xFF56717E),
-    text3: Color(0xFF93AAB6),
-    accent: Color(0xFF1AAE9A),
-    accentText: Color(0xFF0E8E7E),
-    accentSoft: Color(0x1F1AAE9A),
-    accentBorder: Color(0x4D1AAE9A),
-    ok: Color(0xFF22B07F),
-    okSoft: Color(0x2922B07F),
-    warn: Color(0xFFC98A1B),
-    danger: Color(0xFFD9503F),
-    glassFill: Color(0xB8FCFCFE),
-    glassRim1: Color(0xE6FFFFFF),
-    glassRim2: Color(0x29FFFFFF),
-    glassRim3: Color(0x8CFFFFFF),
-    glassSheen: Color(0x4DFFFFFF),
-    glassShadow: Color(0x291C4862),
-    cardFill: Color(0xADFFFFFF),
-    cardTop: Color(0x42FFFFFF),
-    cardBorder: Color(0xB8FFFFFF),
-    cardShadow: Color(0x381C4862),
-    fieldFill: Color(0x85FFFFFF),
-    fieldBorder: Color(0xC7FFFFFF),
-    tileFill: Color(0xBDFFFFFF),
-    tileBorder: Color(0xE6FFFFFF),
-    tileText: null,
-    divider: Color(0x1422414E),
-    livePill: Color(0x6B0C2626),
-    videoShadow: Color(0x6B1C4862),
-    snackBg: Color(0xFF23414E),
-  );
-
-  /// 主题二 · 液态光（夜间）
-  static const night = AppPalette(
+  /// 近纯黑「玄墨」——唯一一套皮肤。
+  static const ink = AppPalette(
     dark: true,
-    page: Color(0xFF080A0F),
+    page: Color(0xFF0A0A0C),
+    // 纯黑上抹一层极淡的红/靛蓝雾，玻璃才有东西可折射；浓度压到只剩暗示
     blobs: [
       GlowBlob(
-        color: Color(0x6B2C6BE0),
-        align: Alignment(-0.625, -0.714),
-        radius: 0.56,
+        color: Color(0x2EFA2D48),
+        align: Alignment(-0.688, -0.786),
+        radius: 0.6,
       ),
       GlowBlob(
-        color: Color(0x661FBFAA),
-        align: Alignment(0.688, 0.186),
-        radius: 0.47,
+        color: Color(0x243B4EE0),
+        align: Alignment(0.75, 0.129),
+        radius: 0.55,
       ),
       GlowBlob(
-        color: Color(0x4D4E5BD6),
-        align: Alignment(0.188, 0.886),
-        radius: 0.53,
+        color: Color(0x1AFA2D48),
+        align: Alignment(0.25, 0.943),
+        radius: 0.6,
       ),
     ],
-    text: Color(0xFFEDF3F8),
-    textSub: Color(0xA3DCE8F2),
-    text3: Color(0x6BC8D7E4),
-    accent: Color(0xFF4FE0C4),
-    accentText: Color(0xFF79EBD4),
-    accentSoft: Color(0x244FE0C4),
-    accentBorder: Color(0x4D4FE0C4),
-    ok: Color(0xFF4FE0C4),
-    okSoft: Color(0x2E4FE0C4),
-    warn: Color(0xFFFFC46B),
-    danger: Color(0xFFFF6B6B),
-    glassFill: Color(0xB826262B),
-    glassRim1: Color(0x6BFFFFFF),
+    text: Color(0xFFFFFFFF),
+    textSub: Color(0xFF98989D),
+    text3: Color(0xFF6E6E73),
+    accent: Color(0xFFFA2D48),
+    accentText: Color(0xFFFF5C74),
+    accentSoft: Color(0x2EFA2D48),
+    accentBorder: Color(0x59FA2D48),
+    ok: Color(0xFF30D158),
+    okSoft: Color(0x2930D158),
+    warn: Color(0xFFFF9F0A),
+    danger: Color(0xFFFF453A),
+    glassFill: Color(0x8C1C1C1E),
+    glassRim1: Color(0x66FFFFFF),
     glassRim2: Color(0x0FFFFFFF),
     glassRim3: Color(0x33FFFFFF),
-    glassSheen: Color(0x26FFFFFF),
-    glassShadow: Color(0x8C000000),
-    cardFill: Color(0xAD22242A),
-    cardTop: Color(0x0FFFFFFF),
-    cardBorder: Color(0x1AFFFFFF),
+    glassSheen: Color(0x24FFFFFF),
+    glassShadow: Color(0xB3000000),
+    cardFill: Color(0xB31C1C1E),
+    cardTop: Color(0x14FFFFFF),
+    cardBorder: Color(0x1FFFFFFF),
     cardShadow: Color(0x99000000),
-    fieldFill: Color(0x0EFFFFFF),
-    fieldBorder: Color(0x1CFFFFFF),
-    tileFill: Color(0x12FFFFFF),
+    fieldFill: Color(0x14FFFFFF),
+    fieldBorder: Color(0x1FFFFFFF),
+    tileFill: Color(0x14FFFFFF),
     tileBorder: Color(0x24FFFFFF),
     tileText: Color(0xE6FFFFFF),
     divider: Color(0x14FFFFFF),
-    livePill: Color(0x73060A10),
+    livePill: Color(0x8C0A0A0C),
     videoShadow: Color(0xE6000000),
     snackBg: Color(0xFF2C2C2E),
   );
@@ -362,12 +306,12 @@ class AppTheme {
           brightness: p.dark ? Brightness.dark : Brightness.light,
         ).copyWith(
           primary: p.accent,
-          onPrimary: p.dark ? const Color(0xFF04231E) : Colors.white,
+          onPrimary: Colors.white,
           secondary: p.accent,
-          surface: p.dark ? const Color(0xFF14161B) : const Color(0xFFF7FBFD),
+          surface: p.dark ? const Color(0xFF1C1C1E) : const Color(0xFFF7FBFD),
           onSurface: p.text,
           onSurfaceVariant: p.textSub,
-          outline: p.dark ? const Color(0xFF3C4048) : const Color(0xFFBFCED6),
+          outline: p.dark ? const Color(0xFF48484A) : const Color(0xFFBFCED6),
           error: p.danger,
         );
 
@@ -405,7 +349,7 @@ class AppTheme {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: p.dark ? const Color(0xFF1B1E24) : Colors.white,
+        backgroundColor: p.dark ? const Color(0xFF1C1C1E) : Colors.white,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
@@ -446,7 +390,7 @@ class AppTheme {
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: p.accent,
-          foregroundColor: p.dark ? const Color(0xFF04231E) : Colors.white,
+          foregroundColor: Colors.white,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
           ),
